@@ -128,6 +128,15 @@ def test_auto_mode_records_cache_served_responses(tmp_path):
         up.stop()
 
 
+def _in_flight_after_release(tap, timeout=2.0):
+    """The reservation is released in the handler's ``finally``, just after the response goes out: on a slow runner
+    the client can read the response first. Give it a moment."""
+    deadline = time.monotonic() + timeout
+    while tap.budget.in_flight_usd() != 0.0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return tap.budget.in_flight_usd()
+
+
 def test_concurrent_requests_cannot_race_past_the_budget(mk):
     def slow(h, rec):
         time.sleep(0.4)
@@ -137,14 +146,14 @@ def test_concurrent_requests_cannot_race_past_the_budget(mk):
         sts = list(ex.map(lambda i: call(tap, "POST", "/v1/messages", msg(f"q{i}"), {"x-api-key": "k"})[0], range(8)))
     assert sts.count(200) <= 2, sts                                    # used to be 8 x 200
     assert sts.count(429) >= 6
-    assert tap.budget.in_flight_usd() == 0.0                           # every reservation released
+    assert _in_flight_after_release(tap) == 0.0                        # every reservation released
 
 
 def test_reservation_released_when_upstream_fails(mk):
     tap, up = mk(budget_session_usd=1.0)
     up.stop()                                                          # connection refused
     call(tap, "POST", "/v1/messages", msg("x"), {"x-api-key": "k"})
-    assert tap.budget.in_flight_usd() == 0.0
+    assert _in_flight_after_release(tap) == 0.0
 
 
 def test_cassette_with_utf8_bom_keeps_first_entry(tmp_path):
