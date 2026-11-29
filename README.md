@@ -2,11 +2,16 @@
 
 <img src="assets/logo.svg" alt="llmtap" width="360">
 
-### The flight recorder & firewall for LLM apps.
+### The flight recorder & firewall for LLM apps and coding agents.
 
-**One command. Zero code changes. Zero dependencies.**<br>
-See every LLM call live, know exactly what it cost, replay it in CI for free, and stop secrets and runaway agents before they hit the API.
+**One command. Zero code changes. Zero dependencies. Nothing leaves your machine.**<br>
+See every LLM call and what it cost, find out why your prompt cache missed, keep real API keys away from agents,
+and stop leaked secrets and runaway loops before they reach the API.
 
+[![PyPI](https://img.shields.io/pypi/v/llmtap-proxy?color=3775A9&label=pypi)](https://pypi.org/project/llmtap-proxy/)
+[![Downloads](https://img.shields.io/pypi/dm/llmtap-proxy?color=2ea44f)](https://pypistats.org/packages/llmtap-proxy)
+[![CI](https://github.com/AshishAgrawal101/llmtap/actions/workflows/ci.yml/badge.svg)](https://github.com/AshishAgrawal101/llmtap/actions/workflows/ci.yml)
+[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-llmtap%20secret%20scan-2ea44f?logo=github)](https://github.com/marketplace/actions/llmtap-secret-scan)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-zero-2ea44f)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -32,6 +37,12 @@ llmtap wrap -- python my_agent.py
 That's the whole integration. llmtap starts a local proxy, points your app's LLM SDKs at it through
 environment variables, runs your command, and prints what happened when it exits: every request, every token,
 every cent.
+
+| If you… | llmtap gives you |
+|---|---|
+| run **Claude Code, Codex or Aider** | what each call cost, where the tokens go, why the cache missed, a hard budget, and placeholder keys instead of real ones ([setup](docs/agents.md)) |
+| build an **LLM app** | a live dashboard of every request, guards for leaked secrets, and free offline replay of LLM calls in your tests |
+| want to keep **secrets out of git** | `llmtap scan .` and a [GitHub Action](https://github.com/marketplace/actions/llmtap-secret-scan) that also find your own `.env` values base64- or hex-encoded |
 
 ---
 
@@ -462,7 +473,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AshishAgrawal101/llmtap/scan@v0.6.0
+      - uses: AshishAgrawal101/llmtap-scan-action@v1
         env:                       # optional: also fail if one of these values is anywhere in the repo
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:

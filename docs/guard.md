@@ -120,7 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AshishAgrawal101/llmtap/scan@v0.6.0
+      - uses: AshishAgrawal101/llmtap-scan-action@v1
         env:                       # optional: also fail if one of these values is anywhere in the repo
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
