@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format is based on
   tab title flags a caught leak while the tab is in the background.
 - `llmtap demo` shows a coding-agent session whose prompt cache misses because of a timestamp in the system
   prompt, so the X-ray tab has something to explain. Demo traffic uses current model names.
+- `llmtap demo --history N` fills the dashboard with N synthetic calls from the past week (a coding agent with
+  cached prompts, chat features, embeddings, cache hits, rate limits, a few leaks), written in one transaction.
+- Dashboard links can set the time range: `#range=7d`.
+
+### Fixed
+
+- `llmtap demo` left running no longer trips its own loop breaker: repeated demo calls stay under the limit
+  and show up as cache hits. The scripted runaway-agent burst still demonstrates the breaker.
+- The dashboard's time column no longer cuts off dates from earlier days.
 
 ## [0.6.0] - 2026-11-28
 

@@ -270,6 +270,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--no-open", action="store_true", help="don't open a browser")
     sp.add_argument("--count", type=int, default=40, help="number of demo requests (default 40)")
+    sp.add_argument("--history", type=int, default=0, metavar="N",
+                    help="also fill the dashboard with N synthetic calls from the past week (e.g. 5000)")
     sp.add_argument("--delay", type=float, default=0.3, help="seconds between demo requests")
     sp.add_argument("--exit", action="store_true", help="exit (with a summary) once the demo traffic is done")
     sp.add_argument("--quiet", "-q", action="store_true", help="no per-request log lines")
@@ -1132,8 +1134,13 @@ def cmd_demo(args: argparse.Namespace) -> int:
         _err(f"cannot listen on {cfg.host}:{cfg.port}: {e.strerror or e} (try --port 0)")
         return 1
     base = getattr(tap, "base_url", None) or cfg.base_url()
+    n_hist = max(0, min(int(getattr(args, "history", 0) or 0), 200000))
+    if n_hist:
+        from llmtap.demo import history
+        tap.store.record_many(history(n_hist))
     print(term.banner(cfg, base, color=term.color_enabled(sys.stdout)), flush=True)
-    print(term.paint(f"demo: fake LLM upstream at {mock.base_url} · no API keys, no network, no cost", "dim",
+    print(term.paint(f"demo: fake LLM upstream at {mock.base_url} · no API keys, no network, no cost"
+                     + (f" · {n_hist:,} synthetic calls from the past week" if n_hist else ""), "dim",
                      color=term.color_enabled(sys.stdout)), flush=True)
     stop = threading.Event()
     done = threading.Event()

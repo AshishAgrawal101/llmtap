@@ -8,12 +8,17 @@ Errors (429 / 409 / 400 / 5xx) are expected and swallowed.
 from __future__ import annotations
 
 import json
+import math
 import random
 import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from llmtap.models import Exchange
 
 FAKE_AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
 
@@ -277,6 +282,108 @@ def _script() -> tuple[list[Call], list[Call]]:
     return first, pool
 
 
+# ------------------------------------------------------------------------------------------ demo history
+# (model, provider/style, weight, feature, input-token median, output-token median, latency median ms, agent?)
+_HIST_MIX = [
+    ("claude-sonnet-5-5", "anthropic", 30, "coding-agent", 2400, 420, 4200, True),
+    ("claude-sonnet-5-5", "anthropic", 8, "code-review", 1800, 600, 5200, False),
+    ("claude-haiku-5-5", "anthropic", 14, "triage", 600, 120, 900, False),
+    ("claude-opus-5-5", "anthropic", 3, "architecture", 5200, 1400, 14000, False),
+    ("gpt-5-mini", "openai", 22, "support-bot", 900, 180, 1300, False),
+    ("gpt-5.2", "openai", 9, "summarize", 2600, 380, 3600, False),
+    ("gpt-5", "openai", 5, "agent-tools", 1500, 300, 4800, False),
+    ("text-embedding-3-small", "openai", 9, "rag-index", 700, 0, 160, False),
+]
+_HIST_PROMPTS = {
+    "coding-agent": ["Fix the failing test in tests/test_billing.py", "Refactor the invoice exporter to stream rows",
+                     "Add retries with backoff to the webhook sender", "Why does the migration 0042 fail on Postgres 16?",
+                     "Write tests for the proration edge cases", "Bump the SDK and fix the type errors"],
+    "code-review": ["Review this diff for race conditions", "Review the new caching layer for stale reads"],
+    "triage": ["Ticket #88123: charged twice for October", "Ticket #88190: export to CSV times out",
+               "Ticket #88211: cannot reset 2FA"],
+    "architecture": ["Design a multi-region failover for the billing service",
+                     "Plan the split of the monolith's auth module"],
+    "support-bot": ["How do I change my plan?", "Where can I download my invoices?", "Can I add a second admin?"],
+    "summarize": ["Summarize INC-4821 for the status page", "Summarize this week's customer feedback"],
+    "agent-tools": ["What's the weather in Lisbon for the offsite?", "Find the on-call engineer for payments"],
+    "rag-index": ["chunk 1882 of the engineering wiki", "chunk 2210 of the API docs"],
+}
+
+
+def _hist_weight(ts: float, now: float) -> float:
+    """Busier during working hours and on weekdays, and growing over the week."""
+    lt = time.localtime(ts)
+    hour = lt.tm_hour + lt.tm_min / 60
+    day = 0.25 + 0.75 * math.exp(-((hour - 14.0) / 4.2) ** 2)
+    if lt.tm_wday >= 5:
+        day *= 0.35
+    return day * (0.55 + 0.45 * (1 - (now - ts) / (7 * 86400)))
+
+
+def history(n: int, now: float | None = None, days: float = 7.0, seed: int = 4141) -> list[Exchange]:
+    """``n`` synthetic exchanges spread over the past ``days`` (for ``llmtap demo --history``): a coding agent with big,
+    mostly cached prompts, chat features, embeddings, cache hits, a few loops, rate limits and leaked keys."""
+    from llmtap.models import Exchange, Usage
+    from llmtap.pricing import cost_usd
+
+    rng = random.Random(seed)
+    now = time.time() if now is None else now
+    weights = [m[2] for m in _HIST_MIX]
+    out: list[Exchange] = []
+    leaks = set(rng.sample(range(n), min(n, max(1, n // 1500)))) if n else set()
+    while len(out) < n:
+        ts = now - 90 - rng.random() * days * 86400
+        if rng.random() > _hist_weight(ts, now):
+            continue
+        model, prov, _w, feature, in_med, out_med, lat_med, agent = rng.choices(_HIST_MIX, weights)[0]
+        style = "anthropic" if prov == "anthropic" else "openai"
+        prompt = rng.choice(_HIST_PROMPTS[feature])
+        u = Usage(input_tokens=max(8, int(rng.lognormvariate(math.log(in_med), 0.55))),
+                  output_tokens=0 if not out_med else max(5, int(rng.lognormvariate(math.log(out_med), 0.6))))
+        if agent:                                   # long-running agent: most of the prompt comes from the cache
+            prefix = int(rng.uniform(14000, 52000))
+            if rng.random() < 0.13:
+                u.cache_write_tokens = prefix       # a cache miss: the prefix is written again
+            else:
+                u.cache_read_tokens = prefix
+        ex = Exchange(ts=ts, provider=prov, style=style, model=model, usage=u,
+                      path="/v1/messages" if style == "anthropic" else
+                      ("/v1/embeddings" if feature == "rag-index" else "/v1/chat/completions"),
+                      tags={"feature": feature}, streamed=feature in ("coding-agent", "code-review", "support-bot"))
+        if agent:
+            ex.tags["session"] = f"agent-run-{int((now - ts) // 2400) % 97 + 1}"
+        msgs = [{"role": "user", "content": prompt}]
+        ex.request_body = json.dumps({"model": model, "max_tokens": 4096, "messages": msgs} if style == "anthropic"
+                                     else ({"model": model, "input": prompt} if feature == "rag-index"
+                                           else {"model": model, "messages": msgs}))
+        ex.output_text = "" if feature == "rag-index" else f"(demo) answer to: {prompt}"[:120]
+        ex.latency_ms = max(40.0, rng.lognormvariate(math.log(lat_med), 0.45))
+        ex.ttft_ms = min(ex.latency_ms, rng.uniform(250, 1400)) if ex.streamed else None
+        r = rng.random()
+        if agent and r < 0.11:
+            r += 0.2                                # agents aren't served from llmtap's response cache
+        full = cost_usd(model, u, style=style)
+        if r < 0.11 and not agent:                  # served from llmtap's cache: free, and counted as saved
+            ex.source, ex.status, ex.cost_usd, ex.saved_usd, ex.latency_ms = "cache", 200, 0.0, full, rng.uniform(1, 6)
+            ex.ttft_ms = None
+        elif r < 0.118:
+            ex.source, ex.status, ex.error = "loop", 429, "llmtap: identical request repeated 4x in 60s (loop breaker)"
+            ex.usage, ex.latency_ms = Usage(), rng.uniform(0.5, 2)
+        elif r < 0.127:
+            ex.status, ex.error, ex.usage = 429, "rate_limit_error: too many requests", Usage()
+        elif r < 0.130:
+            ex.status, ex.error, ex.usage = 500, "api_error: internal server error", Usage()
+        else:
+            ex.status, ex.cost_usd = 200, full
+        if len(out) in leaks:
+            ex.guard_findings = [{"kind": "aws_access_key", "path": "messages[0].content", "preview": "AKIA\u2026MPLE",
+                                  "start": 0, "end": 0}]
+            ex.request_body = ex.request_body.replace(prompt, prompt + " export AWS_ACCESS_KEY_ID=[REDACTED:aws_access_key]")
+        out.append(ex)
+    out.sort(key=lambda e: e.ts)
+    return out
+
+
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the proxy is local: ignore HTTP_PROXY
 
 
@@ -303,10 +410,27 @@ def generate_traffic(base_url: str, count: int = 40, delay_s: float = 0.3,
     """Send `count` realistic requests to the llmtap proxy at `base_url`, pausing ~delay_s between them."""
     first, pool = _script()
     rng = random.Random(4141)
+    recent: list[tuple[float, int]] = []          # (time, id(call)) of every call in the last minute
     for i in range(count):
         if stop is not None and stop.is_set():
             return
-        call = first[i] if i < len(first) else rng.choice(pool)
+        now = time.monotonic()
+        recent = [(t, c) for t, c in recent if now - t < 70]
+        if i < len(first):
+            call = first[i]
+        else:
+            # random repeats are cache hits, not a runaway loop: at most 3 identical calls a minute (the demo's
+            # loop breaker fires at 4); the scripted burst in `first` is the one meant to trip it
+            ok = [c for c in pool if sum(1 for _, j in recent if j == id(c)) < 3]
+            if not ok:                              # everything was just sent: skip a beat rather than loop
+                if stop is not None:
+                    if stop.wait(max(delay_s, 0.5)):
+                        return
+                else:
+                    threading.Event().wait(max(delay_s, 0.5))
+                continue
+            call = rng.choice(ok)
+        recent.append((now, id(call)))
         send(base_url, call)
         if delay_s > 0 and i < count - 1:
             pause = delay_s * rng.uniform(0.4, 1.6)

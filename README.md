@@ -51,6 +51,7 @@ every cent.
 ```bash
 pip install llmtap-proxy      # stdlib only, nothing else gets installed; the command is `llmtap` (pipx works too)
 llmtap demo                    # fake LLM traffic + the live dashboard in your browser. No API key needed.
+llmtap demo --history 5000     # ...with a busy synthetic week already in it
 llmtap wrap -- python app.py   # now do it for real with your own app
 ```
 

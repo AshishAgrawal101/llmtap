@@ -196,6 +196,20 @@ class Store:
         with self._lock:
             self._c().execute(f"INSERT OR REPLACE INTO exchanges ({_SELECT}) VALUES ({placeholders})", row)
 
+    def record_many(self, exs: "list[Exchange]") -> None:
+        """Insert many exchanges in one transaction (demo history, imports)."""
+        rows = [self._to_row(ex) for ex in exs]
+        placeholders = ", ".join("?" for _ in _COL_NAMES)
+        with self._lock:
+            c = self._c()
+            c.execute("BEGIN")
+            try:
+                c.executemany(f"INSERT OR REPLACE INTO exchanges ({_SELECT}) VALUES ({placeholders})", rows)
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+
     def clear(self) -> None:
         """Delete all exchanges."""
         with self._lock:
