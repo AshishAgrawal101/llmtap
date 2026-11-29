@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Dashboard redesign: light and dark themes (follows your OS, `t` to switch), calmer colours that only mark
+  errors, leaks and blocks, a denser request table, and charts that follow the theme.
+
+### Added
+
+- Dashboard: a command palette (Ctrl/Cmd+K), `e` / `l` to jump to the next error / leak, links that open a
+  request or tab directly (`#ex=<id>&tab=xray`, `#keys`), a "new requests" pill when you've scrolled away, and the
+  tab title flags a caught leak while the tab is in the background.
+- `llmtap demo` shows a coding-agent session whose prompt cache misses because of a timestamp in the system
+  prompt, so the X-ray tab has something to explain. Demo traffic uses current model names.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added

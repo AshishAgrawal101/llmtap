@@ -58,9 +58,12 @@ If llmtap saves you money or a leaked key, a ⭐ [on GitHub](https://github.com/
 people find it.
 
 <div align="center">
-  <img src="assets/demo.gif" alt="llmtap demo: live traffic, cache hits, a leaked key caught, a runaway loop blocked" width="900">
+  <img src="assets/demo.gif" alt="llmtap tour: the dashboard, a leaked key caught, why a coding agent's prompt cache missed, light theme" width="900">
   <br><br>
-  <img src="assets/dashboard.png" alt="The llmtap dashboard: live request feed, spend, tokens, cache hits and guard findings" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/dashboard-light.png">
+    <img src="assets/dashboard.png" alt="The llmtap dashboard: spend, requests, tokens, cache savings, leaks caught, spend by model, context X-ray and the live request feed" width="900">
+  </picture>
   <br><sub>The live dashboard at <code>http://127.0.0.1:4141/_llmtap/</code>. Works offline, no CDN, no account.</sub>
 </div>
 
@@ -375,6 +378,13 @@ no API key, no cost, no flakiness. In CI (`CI=1`) it defaults to replay, and a r
 with a message telling you to re-record (`pytest --llmtap-record`). Details: [docs/pytest-plugin.md](docs/pytest-plugin.md).
 
 ## 🩻 X-ray: what your coding agent sends
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/xray-light.png">
+    <img src="assets/xray.png" alt="The X-ray tab: input split into system prompt, tool definitions, history and new input; tokens per MCP server and tool; and why the prompt cache missed (a timestamp in the system prompt)" width="900">
+  </picture>
+</div>
 
 ```bash
 llmtap wrap -- claude          # use your agent as usual, then:
