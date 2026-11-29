@@ -113,6 +113,37 @@ def count_tokens(text: str) -> int:
     return len(text) // 4 + 1
 
 
+MIN_CACHEABLE_TOKENS = 1024
+
+
+def _has_cache_control(obj: Any) -> bool:
+    if isinstance(obj, dict):
+        return "cache_control" in obj or any(_has_cache_control(v) for v in obj.values())
+    if isinstance(obj, list):
+        return any(_has_cache_control(v) for v in obj)
+    return False
+
+
+def anthropic_cache_usage(store: dict, lock: Any, req: dict, in_tok: int) -> dict:
+    """Simulate Anthropic prompt caching for requests with a cache_control breakpoint: the tools + system prefix
+    is written on first sight and read afterwards (same model, same bytes). Returns usage fields."""
+    if not (_has_cache_control(req.get("tools")) or _has_cache_control(req.get("system"))):
+        return {"input_tokens": in_tok, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    prefix = json.dumps([req.get("tools") or [], req.get("system") or ""], sort_keys=True)
+    ptok = count_tokens(prefix)
+    if ptok < MIN_CACHEABLE_TOKENS:
+        return {"input_tokens": in_tok, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    key = (str(req.get("model")), hashlib.sha256(prefix.encode("utf-8")).hexdigest())
+    with lock:
+        hit = key in store
+        store[key] = time.time()
+    sys_text = req.get("system")
+    sys_tok = count_tokens(sys_text if isinstance(sys_text, str) else json.dumps(sys_text or ""))
+    rest = max(1, in_tok - sys_tok)
+    return {"input_tokens": rest, "cache_read_input_tokens": ptok if hit else 0,
+            "cache_creation_input_tokens": 0 if hit else ptok}
+
+
 def split_chunks(text: str) -> list[str]:
     """Split text into word-ish streaming chunks that concatenate back to `text`."""
     parts = re.findall(r"\s*\S+", text)
@@ -285,13 +316,13 @@ class _Handler(BaseHTTPRequestHandler):
         reply = reply_for(req)
         in_tok, out_tok = count_tokens(text), count_tokens(reply)
         msg_id = "msg_mock_" + uuid.uuid4().hex[:24]
+        cu = anthropic_cache_usage(self.mock.prompt_cache, self.mock.prompt_cache_lock, req, in_tok)
         if req.get("stream") is not True:
             self._send_json(200, {
                 "id": msg_id, "type": "message", "role": "assistant",
                 "content": [{"type": "text", "text": reply}],
                 "model": model, "stop_reason": "end_turn", "stop_sequence": None,
-                "usage": {"input_tokens": in_tok, "output_tokens": out_tok,
-                          "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+                "usage": dict(cu, output_tokens=out_tok),
             })
             return
 
@@ -302,8 +333,7 @@ class _Handler(BaseHTTPRequestHandler):
             yield ev("message_start", {"type": "message_start", "message": {
                 "id": msg_id, "type": "message", "role": "assistant", "content": [], "model": model,
                 "stop_reason": None, "stop_sequence": None,
-                "usage": {"input_tokens": in_tok, "output_tokens": 1,
-                          "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}})
+                "usage": dict(cu, output_tokens=1)}})
             yield ev("content_block_start", {"type": "content_block_start", "index": 0,
                                              "content_block": {"type": "text", "text": ""}})
             yield ev("ping", {"type": "ping"})
@@ -434,6 +464,8 @@ class MockUpstream:
     """A local fake Anthropic/OpenAI server. ``requests`` logs everything received (thread-safe append)."""
 
     def __init__(self, latency_s: float = 0.0, token_delay_s: float = 0.0) -> None:
+        self.prompt_cache: dict = {}
+        self.prompt_cache_lock = threading.Lock()
         self.latency_s = latency_s
         self.token_delay_s = token_delay_s
         self.requests: list[dict] = []
