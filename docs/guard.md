@@ -73,26 +73,72 @@ Each finding records:
 Findings appear in the terminal line for the request, in the dashboard, and in `llmtap stats` (`guard_findings`,
 `blocked`).
 
-## Scanning outside the proxy
+## Scanning outside the proxy: `llmtap scan`
 
-The same detectors are available as a command, which makes them handy in pre-commit hooks and CI:
+The same detectors are available as a command, for pre-commit hooks and CI:
 
 ```bash
+llmtap scan .                             # the repository (in git: tracked + untracked, not ignored)
 llmtap scan prompts/system_prompt.txt     # exit code 1 if anything is found
 cat transcript.txt | llmtap scan -
 llmtap scan tests/cassettes/llm.jsonl     # check a cassette before committing it
 ```
 
+Two kinds of check run on every file:
+
+1. **Patterns**: the detectors in the table above.
+2. **Your own secrets, by exact value**: values from `.env` and `.env.*` in the current folder (or the files you
+   pass with `--env-file`), keys stored with `llmtap keys add`, canaries, and secret-looking environment variables.
+   Each is looked for in plain, JSON-escaped, URL-encoded, hex and base64 form, so a key that ended up base64-encoded
+   inside a recorded request is still found. Output names the source (`PAYMENTS_TOKEN from .env`), never the value.
+
+The `.env` files your secrets come from are skipped, but if git tracks one, or a pre-commit hook passes one, that is
+reported as `env_file`.
+
+| Flag | |
+|---|---|
+| `--exclude GLOB` | Skip matching files, e.g. `'tests/fixtures/*'` (repeatable) |
+| `--env-file FILE` | Where your secrets are (repeatable) |
+| `--no-env` | Don't use environment variables as secrets |
+| `--no-own-secrets` | Patterns only |
+| `--all` | In a git repository, scan ignored files too |
+| `--max-size-kb KB` | Skip larger files (default 5120) |
+| `--pii`, `--json` | As above; JSON for scripts |
+
+Skipped automatically: binary files, `node_modules`, virtualenvs, caches, `.git`, AWS's published example keys,
+placeholders like `sk-ant-...`, and llmtap's own `llmtap-key-*` placeholders. To keep a line on purpose, add a
+comment containing `llmtap:allow` to it.
+
+### In CI and pre-commit
+
+```yaml
+# .github/workflows/secrets.yml
+name: secrets
+on: [push, pull_request]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: AshishAgrawal101/llmtap/scan@v0.6.0
+        env:                       # optional: also fail if one of these values is anywhere in the repo
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          args: --exclude 'tests/fixtures/*'
+```
+
 ```yaml
 # .pre-commit-config.yaml
-- repo: local
-  hooks:
-    - id: llmtap-scan
-      name: llmtap secret scan (prompts)
-      entry: bash -c 'for f in "$@"; do llmtap scan "$f" || exit 1; done' --
-      language: system
-      files: ^prompts/
+repos:
+  - repo: https://github.com/AshishAgrawal101/llmtap
+    rev: v0.6.0
+    hooks:
+      - id: llmtap-scan
 ```
+
+The action installs `llmtap-proxy` from PyPI into its own virtualenv, so it doesn't touch your project's
+environment. On GitHub, each finding is shown on its line in the pull request. To check that none of your CI
+secrets are committed anywhere (in any encoding), map them into the step's `env`.
 
 ## Limits
 

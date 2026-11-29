@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `llmtap scan` takes folders (`llmtap scan .`). In a git repository it scans tracked and untracked files and skips
+  ignored ones; elsewhere it skips `node_modules`, virtualenvs and caches.
+- `llmtap scan` also looks for your own secrets by exact value: `.env` values, stored keys, canaries and
+  secret-looking environment variables (CI secrets), in plain, base64, hex, URL-encoded and JSON-escaped form. A
+  tracked `.env` file is reported too.
+- GitHub Action `AshishAgrawal101/llmtap/scan`, with findings annotated on the pull request, and a pre-commit hook
+  (`id: llmtap-scan`).
+- `--exclude`, `--env-file`, `--no-env`, `--no-own-secrets`, `--all`, `--max-size-kb`, and `llmtap:allow` comments.
+
+### Changed
+
+- `llmtap scan` ignores AWS's published example keys, `...` placeholders and `llmtap-key-*` placeholders.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added

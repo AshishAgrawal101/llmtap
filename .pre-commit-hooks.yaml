@@ -1,0 +1,7 @@
+- id: llmtap-scan
+  name: llmtap scan (secrets)
+  description: Block commits that contain an API key, a private key, or one of your own .env secrets in any encoding.
+  entry: llmtap scan
+  language: python
+  types: [text]
+  require_serial: true

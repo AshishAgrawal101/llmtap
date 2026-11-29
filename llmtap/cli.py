@@ -243,10 +243,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("filter", nargs="?", default=None)
     sp.add_argument("--json", action="store_true")
 
-    sp = add("scan", "scan files/stdin for secrets (exit 1 if any found)")
-    sp.add_argument("files", nargs="*", default=[], metavar="FILE", help="files to scan, or - for stdin (default stdin)")
+    sp = add("scan", "scan files, folders or stdin for secrets (exit 1 if any found)")
+    sp.add_argument("files", nargs="*", default=[], metavar="PATH",
+                    help="files or folders to scan (. for the repository), or - for stdin (default stdin)")
     sp.add_argument("--pii", action="store_true", help="also detect emails, phones, credit cards")
     sp.add_argument("--json", action="store_true")
+    sp.add_argument("--no-own-secrets", dest="own_secrets", action="store_false",
+                    help="only use the patterns; don't look for your own .env values, stored keys and canaries")
+    sp.add_argument("--env-file", action="append", default=[], metavar="FILE",
+                    help="where your secrets are (repeatable; default: .env and .env.* in this folder)")
+    sp.add_argument("--no-env", dest="env", action="store_false",
+                    help="don't look for secret-looking environment variables (CI secrets)")
+    sp.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                    help="skip matching files, e.g. 'tests/fixtures/*' (repeatable)")
+    sp.add_argument("--all", action="store_true",
+                    help="in a git repository, also scan ignored files (default: tracked + untracked, not ignored)")
+    sp.add_argument("--max-size-kb", type=int, default=5120, metavar="KB", help="skip larger files (default 5120)")
 
     sp = add("clear", "delete all recorded exchanges", [db])
     sp.add_argument("--yes", "-y", action="store_true", help="don't ask for confirmation")
@@ -1011,55 +1023,65 @@ def cmd_prices(args: argparse.Namespace) -> int:
     return 0
 
 
-def _line_col(text: str, offset: int) -> tuple[int, int]:
-    line = text.count("\n", 0, offset) + 1
-    col = offset - (text.rfind("\n", 0, offset) + 1) + 1
-    return line, col
+_SCAN_KINDS_EXTRA = {
+    "env_file": "A .env file your secrets come from: keep it out of git (list it in .gitignore)",
+}
+
+
+def _read_stdin_bytes() -> bytes:
+    buf = getattr(sys.stdin, "buffer", None)  # not the locale codec: scan any bytes
+    return buf.read() if buf is not None else sys.stdin.read().encode("utf-8", "replace")
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
-    from llmtap import guard, term
+    from llmtap import guard, scanfiles, term
     kinds: dict[str, str] = dict(getattr(guard, "KINDS", {}) or {})
-    files = args.files or ["-"]
+    kinds.update(_SCAN_KINDS_EXTRA)
+    paths = args.files or ["-"]
     color = _color_out()
     p = lambda s, *st: term.paint(s, *st, color=color)  # noqa: E731
-    total = 0
-    report: list[dict[str, Any]] = []
-    for name in files:
-        try:
-            if name == "-":
-                buf = getattr(sys.stdin, "buffer", None)  # not the locale codec: scan any bytes
-                text = buf.read().decode("utf-8", errors="replace") if buf is not None else sys.stdin.read()
-                label = "<stdin>"
-            else:
-                with open(name, "rb") as fh:
-                    raw = fh.read()
-                # UTF-16 with a BOM (Windows PowerShell's `>`) would otherwise hide every secret behind NULs
-                utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
-                text = raw.decode("utf-16" if utf16 else "utf-8-sig", errors="replace")
-                text = text.replace("\r\n", "\n").replace("\r", "\n")  # universal newlines, as before
-                label = name
-        except OSError as e:
-            _err(f"{name}: {e.strerror or e}")
-            return 2
-        findings = guard.scan_text(text, pii=args.pii)
-        total += len(findings)
-        for f in findings:
-            ln, col = _line_col(text, f.start)
-            d = f.to_dict() if hasattr(f, "to_dict") else dict(vars(f))
-            d.update({"file": label, "line": ln, "col": col})
-            report.append(d)
-            if not args.json:
-                desc = kinds.get(f.kind, "")
-                _out(f"{p(f'{label}:{ln}:{col}', 'bold')}  {p(f.kind, 'bold', 'red')}  {term.clean(f.preview)}"
-                     + (p(f"  — {desc}", "dim") if desc else ""))
+    tripwire = None
+    if args.own_secrets:
+        env_files = [Path(f) for f in args.env_file] if args.env_file else None
+        tripwire = scanfiles.make_tripwire(env_files, use_env=args.env)
+    res = scanfiles.scan_paths(paths, tripwire=tripwire, pii=args.pii, all_files=args.all,
+                               exclude=args.exclude, max_size=int(args.max_size_kb) * 1024,
+                               read_stdin=_read_stdin_bytes)
+    for e in res.errors:
+        _err(e)
+    gh = os.environ.get("GITHUB_ACTIONS") == "true" and not args.json
+    for h in res.hits:
+        desc = kinds.get(h.kind, "")
+        if gh:
+            _out(scanfiles.github_annotation(h, desc))
+        if args.json:
+            continue
+        where = f"{h.file}:{h.line}:{h.col}" if h.line else h.file
+        what = (f"{term.clean(h.source)} ({term.clean(h.preview)})" if h.source and h.preview
+                else term.clean(h.source or h.preview))
+        _out(f"{p(where, 'bold')}  {p(h.kind, 'bold', 'red')}  {what}" + (p(f"  — {desc}", "dim") if desc else ""))
     if args.json:
-        _out(json.dumps(report, indent=2))
-    elif total:
-        _out(p(f"\n⚠ {total} potential secret{'s' if total != 1 else ''} found", "bold", "red"))
+        _out(json.dumps([h.to_dict() for h in res.hits], indent=2))
     else:
-        _out(p("✓ no secrets found", "green"))
-    return 1 if total else 0
+        total = len(res.hits)
+        scanned = "" if paths == ["-"] else f" in {res.files} file{'s' if res.files != 1 else ''}"
+        if total:
+            _out(p(f"\n⚠ {total} potential secret{'s' if total != 1 else ''} found{scanned}", "bold", "red"))
+            _out(p(f"  To accept a line on purpose, add a comment containing {scanfiles.ALLOW_MARK!r} to it.",
+                   "dim"))
+        else:
+            _out(p(f"✓ no secrets found{scanned}", "green"))
+        if tripwire is not None and paths != ["-"]:
+            n = res.own_secrets
+            if n:
+                _out(p(f"  Also checked for {n} of your own secret{'s' if n != 1 else ''} (.env files, stored keys, "
+                       "environment), in plain, base64, hex, URL and JSON-escaped form.", "dim"))
+            elif os.environ.get("CI"):
+                _out(p("  No secrets of your own to look for: map your CI secrets into this step's env to check "
+                       "that none of them are in the repository.", "dim"))
+    if res.errors:
+        return 2
+    return 1 if res.hits else 0
 
 
 def cmd_clear(args: argparse.Namespace) -> int:

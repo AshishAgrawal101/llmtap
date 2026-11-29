@@ -438,12 +438,48 @@ llmtap wrap --guard block --pii -- python app.py   # also emails, phone numbers,
 
 Detects AWS access & secret keys, Anthropic, OpenAI, GitHub, Slack, Stripe and Google API keys, PEM private keys,
 JWTs and generic `password=` / `api_key:`-style assignments. Previews are masked (`sk-ant-…a1b2`), so the
-dashboard never shows the full secret. It also works offline as a linter:
+dashboard never shows the full secret.
+
+### `llmtap scan`: the same check in CI and pre-commit
 
 ```bash
+llmtap scan .                        # the repository: tracked + untracked files, not ignored ones
 llmtap scan prompts/system.txt       # exit code 1 if anything is found
 git diff | llmtap scan -
 ```
+
+Besides the key patterns, `scan` looks for **your own secrets** (values in `.env`, keys stored with
+`llmtap keys add`, canaries, and secret-looking environment variables such as CI secrets) in plain, base64, hex,
+URL-encoded and JSON-escaped form. A pattern scanner can't tell that a base64 blob in a recorded API call is your
+production token; this can. It never prints the secret, only where it came from (`PAYMENTS_TOKEN from .env`).
+
+```yaml
+# .github/workflows/secrets.yml
+name: secrets
+on: [push, pull_request]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: AshishAgrawal101/llmtap/scan@v0.6.0
+        env:                       # optional: also fail if one of these values is anywhere in the repo
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          args: --exclude 'tests/fixtures/*'
+```
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/AshishAgrawal101/llmtap
+    rev: v0.6.0
+    hooks:
+      - id: llmtap-scan
+```
+
+On GitHub, findings show up on the right line of the pull request. To keep a line on purpose, add a comment
+containing `llmtap:allow` to it.
 
 Full table of detectors: **[docs/guard.md](docs/guard.md)**
 
@@ -548,7 +584,7 @@ Every field, env var and flag: **[docs/configuration.md](docs/configuration.md)*
 | `llmtap report [--since 7d] [-o file]` | Self-contained HTML / Markdown / JSON cost + safety report with a waste finder |
 | `llmtap doctor [--online]` | Check your setup (port, db, env vars, SQLite) and get fix hints |
 | `llmtap prices [filter]` | Show the built-in price table |
-| `llmtap scan [file\|-]` | Scan text for secrets; exit 1 on findings |
+| `llmtap scan [path\|.\|-]` | Scan files, folders or stdin for key patterns and your own secrets; exit 1 on findings |
 | `llmtap keys [add\|limit\|remove] …` | Store API keys apps can use without seeing them, with per-key limits ([docs](docs/keys.md)) |
 | `llmtap canary [add\|list\|remove]` | Plant fake secrets in `.env`; llmtap blocks and reports them if they're ever sent ([docs](docs/what-may-leave.md#canaries)) |
 | `llmtap xray [id] [--since today] [--json]` | Context split, tool/MCP bloat and prompt-cache misses with their causes |

@@ -208,7 +208,7 @@ def test_output_to_missing_dir_is_clean_error(tmp_path: Path, cmd: list[str], ca
 
 
 def test_scan_stdin_non_locale_bytes(tmp_path: Path) -> None:
-    data = "key AKIAIOSFODNN7EXAMPLE ā✓\n".encode("utf-8") + b"\x81\x8d\xff\n"
+    data = "key AKIAZ7Q2MV4XN8RT3KLP ā✓\n".encode("utf-8") + b"\x81\x8d\xff\n"
     r = _run("scan", "-", stdin=data, env={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
     assert r.returncode == 1, r.stderr  # 1 = secret found (not 2 = crash)
     assert b"aws" in r.stdout.lower()
@@ -233,7 +233,7 @@ def test_env_brackets_ipv6(capsys: pytest.CaptureFixture[str]) -> None:
 def test_scan_file_with_bom(tmp_path: Path, encoding: str, capsys: pytest.CaptureFixture[str]) -> None:
     # Windows PowerShell 5.1 writes UTF-16LE (with BOM) for `echo ... > file`
     f = tmp_path / "out.txt"
-    data = "first line\nkey AKIAIOSFODNN7EXAMPLE\n".encode(encoding)
+    data = "first line\nkey AKIAZ7Q2MV4XN8RT3KLP\n".encode(encoding)
     if encoding == "utf-16-be":
         data = b"\xfe\xff" + data
     f.write_bytes(data)

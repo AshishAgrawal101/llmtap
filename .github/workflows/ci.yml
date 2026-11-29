@@ -56,3 +56,62 @@ jobs:
           llmtap version
           llmtap prices claude
           echo "nothing to see here" | llmtap scan -
+
+  scan-action:
+    name: scan action / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Make fixture folders
+        env:
+          FIXTURE_TOKEN: q8Xv2LmN4pR7tY1wZ3kBc6
+        run: |
+          mkdir -p "$RUNNER_TEMP/clean" "$RUNNER_TEMP/dirty" "$RUNNER_TEMP/encoded"
+          echo 'print("hello")' > "$RUNNER_TEMP/clean/app.py"
+          printf 'aws = "AKIA%s"\n' Z7Q2MV4XN8RT3KLP > "$RUNNER_TEMP/dirty/config.py"
+          python -c "import base64,os; print('{\"blob\": \"' + base64.b64encode(os.environ['FIXTURE_TOKEN'].encode()).decode() + '\"}')" > "$RUNNER_TEMP/encoded/recording.json"
+
+      - name: A clean folder passes
+        uses: ./scan
+        with:
+          paths: ${{ runner.temp }}/clean
+          python: python
+
+      - name: A provider key fails
+        id: dirty
+        continue-on-error: true
+        uses: ./scan
+        with:
+          paths: ${{ runner.temp }}/dirty
+          python: python
+
+      - name: One of your own secrets, base64-encoded, fails
+        id: encoded
+        continue-on-error: true
+        uses: ./scan
+        env:
+          FIXTURE_TOKEN: q8Xv2LmN4pR7tY1wZ3kBc6
+        with:
+          paths: ${{ runner.temp }}/encoded
+          python: python
+
+      - name: Check the failing scans failed
+        env:
+          DIRTY: ${{ steps.dirty.outcome }}
+          ENCODED: ${{ steps.encoded.outcome }}
+        run: |
+          echo "dirty=$DIRTY encoded=$ENCODED"
+          [ "$DIRTY" = failure ] && [ "$ENCODED" = failure ]

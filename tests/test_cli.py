@@ -203,7 +203,7 @@ FAKE_KEY = "sk-ant-api03-" + "A1b2C3d4E5f6G7h8I9j0" * 4 + "-xyzAA"
 
 def test_scan_file_with_secret(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     f = tmp_path / "leak.py"
-    f.write_text(f'print("hi")\nclient = Anthropic(api_key="{FAKE_KEY}")\naws = "AKIAIOSFODNN7EXAMPLE"\n')
+    f.write_text(f'print("hi")\nclient = Anthropic(api_key="{FAKE_KEY}")\naws = "AKIAZ7Q2MV4XN8RT3KLP"\n')
     assert cli.main(["scan", str(f)]) == 1
     out = capsys.readouterr().out
     assert "anthropic_key" in out and "aws_access_key" in out
@@ -219,7 +219,7 @@ def test_scan_clean_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_scan_stdin_and_json(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO("token: AKIAIOSFODNN7EXAMPLE\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("token: AKIAZ7Q2MV4XN8RT3KLP\n"))
     assert cli.main(["scan", "-", "--json"]) == 1
     data = json.loads(capsys.readouterr().out)
     assert data and data[0]["kind"] == "aws_access_key" and data[0]["file"] == "<stdin>" and data[0]["line"] == 1

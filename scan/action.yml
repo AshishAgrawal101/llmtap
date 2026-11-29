@@ -1,0 +1,62 @@
+name: "llmtap scan"
+description: "Fail the build if the repository contains an API key, a private key, or one of your own secrets in any encoding."
+author: "llmtap contributors"
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  paths:
+    description: "Files or folders to scan, separated by spaces. In a git repository a folder means its tracked and untracked (not ignored) files."
+    required: false
+    default: "."
+  args:
+    description: "Extra flags for `llmtap scan`, e.g. `--exclude 'tests/fixtures/*' --pii`."
+    required: false
+    default: ""
+  version:
+    description: "llmtap-proxy version to install from PyPI (default: the version of this action's tag)."
+    required: false
+    default: ""
+  python:
+    description: "Python interpreter (3.11+) used to create the virtualenv llmtap runs in."
+    required: false
+    default: "python3"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install llmtap
+      id: install
+      shell: bash
+      env:
+        LLMTAP_SRC: ${{ github.action_path }}/..
+        LLMTAP_VERSION: ${{ inputs.version }}
+        PY: ${{ inputs.python }}
+      run: |
+        set -euo pipefail
+        venv="$RUNNER_TEMP/llmtap-scan-venv"
+        "$PY" -m venv "$venv"
+        if [ -x "$venv/bin/python" ]; then vpy="$venv/bin/python"; else vpy="$venv/Scripts/python.exe"; fi
+        want="${LLMTAP_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$LLMTAP_SRC/pyproject.toml" | head -n 1)}"
+        if ! "$vpy" -m pip install --disable-pip-version-check --quiet "llmtap-proxy==$want"; then
+          echo "llmtap-proxy $want is not on PyPI; installing from the action's source instead"
+          "$vpy" -m pip install --disable-pip-version-check --quiet "$LLMTAP_SRC"
+        fi
+        "$vpy" -m llmtap version
+        echo "python=$vpy" >> "$GITHUB_OUTPUT"
+
+    - name: Scan for secrets
+      shell: bash
+      env:
+        LLMTAP_PY: ${{ steps.install.outputs.python }}
+        LLMTAP_PATHS: ${{ inputs.paths }}
+        LLMTAP_ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        # Intentional word-splitting of the space-separated inputs.
+        # shellcheck disable=SC2206
+        paths=($LLMTAP_PATHS)
+        # shellcheck disable=SC2206
+        extra=($LLMTAP_ARGS)
+        "$LLMTAP_PY" -m llmtap scan "${paths[@]}" ${extra[@]+"${extra[@]}"}
