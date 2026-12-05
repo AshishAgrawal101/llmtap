@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-04
+
+### Added
+
+- **`llmtap doctor` counts real-key refusals:** how many requests were refused in the last 30 days because they
+  carried a real API key for a provider with a stored key (or in keys-only mode), by provider, with the time of
+  the last one. It's counted from your local history, so nothing is sent anywhere. Zero for weeks means nothing
+  bypasses `llmtap wrap`; a steady count points at the tool that does. Thanks again to the r/LLMDevs commenter who
+  suggested counting them locally.
+- **A no-install way to try it:** `uvx --from llmtap-proxy llmtap demo` is now at the top of the README.
+
 ## [0.7.0] - 2026-11-29
 
 ### Changed
@@ -312,7 +323,8 @@ First public release.
 - **`llmtap demo`**: built-in mock upstream and traffic generator for trying everything without an API key.
 - Composite GitHub Action (`action.yml`) for replaying cassettes in CI.
 
-[Unreleased]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.4.1...v0.5.0

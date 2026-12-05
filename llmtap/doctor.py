@@ -7,6 +7,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -141,6 +142,43 @@ def check_db(cfg: Any) -> Check:
     return Check(OK, f"Database writable: {p}", detail)
 
 
+REFUSAL_DAYS = 30
+_REFUSAL_TYPES = ("llmtap_real_key_refused", "llmtap_keys_only")
+
+
+def check_real_key_refusals(cfg: Any, now: float | None = None) -> Check | None:
+    """How often a real API key was refused (a key for that provider is stored, or keys-only mode) in the last
+    30 days, counted from the local history. Nothing is sent anywhere: it's the number that tells you whether the
+    refusal is catching mistakes or never fires. None when there is no history to read."""
+    if cfg.db_path == ":memory:":
+        return None
+    p = _db_path(cfg)
+    if not p.is_file():
+        return None
+    since = (time.time() if now is None else now) - REFUSAL_DAYS * 86400
+    like = " OR ".join("response_body LIKE ?" for _ in _REFUSAL_TYPES)
+    try:
+        c = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            rows = c.execute(f"SELECT provider, ts FROM exchanges WHERE source = 'blocked' AND status = 403 "
+                             f"AND ts >= ? AND ({like})", (since, *(f'%"{t}"%' for t in _REFUSAL_TYPES))).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None         # check_db already reports an unreadable database
+    title = f"Real-key refusals in the last {REFUSAL_DAYS} days: {len(rows)}"
+    if not rows:
+        return Check(INFO, title)
+    by: dict[str, int] = {}
+    for prov, _ in rows:
+        by[prov] = by.get(prov, 0) + 1
+    last = time.strftime("%Y-%m-%d %H:%M", time.localtime(max(ts for _, ts in rows)))
+    detail = ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda kv: -kv[1])) + f"; last {last}"
+    return Check(WARN, title, detail,
+                 "something sent a real key instead of its llmtap-key-* placeholder: run it through `llmtap wrap`, "
+                 "or start llmtap with --allow-real-keys if that real key is intended")
+
+
 def check_llmtap_env() -> Check:
     names = sorted(k for k in os.environ if k.startswith("LLMTAP_"))
     if not names:
@@ -260,6 +298,9 @@ def run_checks(cfg: Any, config_path: str | None = None, online: bool = False) -
         check_key("ANTHROPIC_API_KEY"),
         check_key("OPENAI_API_KEY"),
     ]
+    refusals = check_real_key_refusals(cfg)
+    if refusals is not None:
+        checks.insert(3, refusals)
     if online:
         checks.extend(check_online(cfg))
     return checks

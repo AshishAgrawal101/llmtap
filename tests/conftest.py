@@ -41,7 +41,7 @@ def tap(mock_upstream: MockUpstream) -> Iterator[Callable[..., Any]]:
     def make(upstream_url: str | None = None, **overrides: Any) -> Any:
         base = (upstream_url or mock_upstream.base_url).rstrip("/")
         upstreams = overrides.pop("upstreams", None)
-        cfg = Config(port=0, db_path=":memory:", quiet=True, **overrides)
+        cfg = Config(**{"port": 0, "db_path": ":memory:", "quiet": True, **overrides})
         cfg.upstreams["anthropic"] = {"base": base, "style": "anthropic"}
         cfg.upstreams["openai"] = {"base": base, "style": "openai"}
         if upstreams:

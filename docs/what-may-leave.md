@@ -114,6 +114,16 @@ llmtap with --allow-real-keys.
 so this only fires when something sends a real key on its own. Providers without a stored key are not affected.
 `--allow-real-keys` turns it off.
 
+`llmtap doctor` shows how many requests were refused this way in the last 30 days, by provider, counted from your
+local history (nothing is sent anywhere):
+
+```
+ ! Real-key refusals in the last 30 days: 3  anthropic 2, openai 1; last 2026-12-04 19:02
+     → something sent a real key instead of its llmtap-key-* placeholder: run it through `llmtap wrap`, ...
+```
+
+Zero for weeks means nothing in your setup bypasses `llmtap wrap`. A steady count points at the tool that does.
+
 To refuse real keys for every provider, stored or not:
 
 ```bash
