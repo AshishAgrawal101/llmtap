@@ -40,6 +40,18 @@ llmtap statusline --setup      # prints the snippet for ~/.claude/settings.json
 { "statusLine": { "type": "command", "command": "llmtap statusline" } }
 ```
 
+**Prompt caching on autopilot**: Claude Code already sets its own cache breakpoints, so `--auto-cache` leaves it
+alone. It helps your own Anthropic scripts and agents that send none: `llmtap wrap --auto-cache -- python agent.py`.
+
+**MCP server**: let Claude Code ask llmtap what it has been spending and why a call missed the cache:
+
+```bash
+claude mcp add llmtap -- llmtap mcp
+```
+
+It's read-only and local: `spend_summary`, `recent_requests`, `explain_request` and `optimize` read llmtap's
+database over stdio. `llmtap optimize` prints the same savings report in your terminal.
+
 Claude Code's built-in web search runs on Anthropic's servers. If you use a stored key, allow it explicitly:
 `llmtap keys limit anthropic --allow-server-tools` ([why](what-may-leave.md#provider-side-tools)).
 

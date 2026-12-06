@@ -120,7 +120,7 @@ _OVERRIDE_MAP: dict[str, str] = {
     "timeout": "upstream_timeout_s",
     "keys_only": "keys_only", "allow_real_keys": "allow_real_keys", "leak_check": "leak_check", "leak_files": "leak_files",
     "max_request_kb": "max_request_kb", "max_call_usd": "max_call_usd", "budget_warn": "budget_warn", "notify": "notify",
-    "dashboard_writes": "dashboard_writes",
+    "dashboard_writes": "dashboard_writes", "auto_cache": "auto_cache",
 }
 
 
@@ -145,6 +145,9 @@ def _proxy_parent() -> argparse.ArgumentParser:
     g.add_argument("--cache", action="store_const", const=True, default=S, help="serve identical requests from a local cache")
     g.add_argument("--no-cache", dest="cache", action="store_const", const=False, default=S, help="disable the cache")
     g.add_argument("--cache-ttl", type=int, default=S, metavar="SECS", help="cache entry lifetime (0 = forever)")
+    g.add_argument("--auto-cache", action="store_const", const=True, default=S,
+                   help="add Anthropic prompt-cache breakpoints to requests that have none (system prompt, tools, "
+                        "conversation); requests that set cache_control themselves are left alone")
     g.add_argument("--cassette", default=S, metavar="FILE", help="record/replay a .jsonl cassette (VCR for LLMs)")
     g.add_argument("--mode", choices=["record", "replay", "auto"], default=S, help="cassette mode (default auto)")
     g.add_argument("--allow-miss", action="store_const", const=True, default=S,
@@ -324,6 +327,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--since", type=_since_arg, default="today", metavar="WHEN",
                     help="30m, 24h, 7d, today, 2026-01-31 or all (default today)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = add("optimize", "where your LLM spend can shrink, ranked by dollars, each with the exact fix", [db])
+    sp.add_argument("--since", type=_since_arg, default="7d", metavar="WHEN",
+                    help="30m, 24h, 7d, today, 2026-01-31 or all (default 7d)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = add("mcp", "MCP server (stdio) so Claude Code and other agents can ask llmtap about spend and cache misses",
+             [db])
+    sp.add_argument("--setup", action="store_true", help="print how to add it to Claude Code and exit")
 
     sp = add("statusline", "one line of today's spend for a status bar (Claude Code: statusLine)", [db])
     sp.add_argument("--no-color", action="store_true", help="plain text")
@@ -1354,6 +1366,36 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     return 0
 
 
+def _period(since: float | None) -> str:
+    return "since " + time.strftime("%Y-%m-%d %H:%M", time.localtime(since)) if since else "all time"
+
+
+def cmd_optimize(args: argparse.Namespace) -> int:
+    from llmtap import optimize
+    cfg = make_config(args)
+    store = _open_store(args)
+    try:
+        r = optimize.analyze(store, args.since, cfg.pricing_overrides or None)
+    finally:
+        store.close()
+    if args.json:
+        _out(json.dumps({"period": _period(args.since), **r}, indent=2))
+    else:
+        _out(optimize.render_text(r, _period(args.since), color=_color_out()))
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from llmtap import mcp
+    if args.setup:
+        _out(mcp.SETUP)
+        return 0
+    cfg = make_config(args)
+    from llmtap.config import llmtap_home
+    db = cfg.db_path or str(llmtap_home() / "llmtap.db")
+    return mcp.serve(db, cfg.pricing_overrides or None)
+
+
 def cmd_statusline(args: argparse.Namespace) -> int:
     from llmtap.statusline import SETUP_SNIPPET, statusline
     if args.setup:
@@ -1482,7 +1524,8 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 # Added later; kept apart so the core table (and tests that pin it) stay stable.
 EXTRA_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "report": cmd_report, "doctor": cmd_doctor, "keys": cmd_keys, "canary": cmd_canary,
-    "statusline": cmd_statusline, "xray": cmd_xray, "whatif": cmd_whatif,
+    "statusline": cmd_statusline, "xray": cmd_xray, "whatif": cmd_whatif, "optimize": cmd_optimize,
+    "mcp": cmd_mcp,
 }
 
 

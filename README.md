@@ -42,6 +42,7 @@ every cent.
 |---|---|
 | run **Claude Code, Codex or Aider** | what each call cost, where the tokens go, why the cache missed, a hard budget, and placeholder keys instead of real ones ([setup](docs/agents.md)) |
 | build an **LLM app** | a live dashboard of every request, guards for leaked secrets, and free offline replay of LLM calls in your tests |
+| want to **spend less** | `llmtap optimize`: ranked ways to cut the bill with the exact fix for each, and `--auto-cache` to turn on prompt caching without touching your code |
 | want to keep **secrets out of git** | `llmtap scan .` and a [GitHub Action](https://github.com/marketplace/actions/llmtap-secret-scan) that also find your own `.env` values base64- or hex-encoded |
 
 ---
@@ -439,6 +440,56 @@ llmtap doctor                             # checks your setup and tells you how 
 The report's **waste finder** groups identical requests and tells you what `--cache` would have saved.
 See [docs/report.md](docs/report.md) and a [sample report](assets/sample-report.html).
 
+## ✂️ Spend less: `optimize` and `--auto-cache`
+
+```bash
+llmtap optimize                     # last 7 days: where the bill can shrink, ranked by dollars
+llmtap optimize --since 30d --json  # the same, for scripts
+```
+
+```text
+llmtap optimize · since 2026-11-28 09:00 · 1,412 calls · $38.20 spent
+
+Free wins, no quality change: ~$14.90 (39% of spend)
+ 1. Turn on prompt caching                 ~$9.80
+    611 Anthropic calls re-sent the same system prompt/tools (up to ~6,200 tokens) with no cache_control
+    → llmtap wrap --auto-cache -- <your command>   (or add cache_control to your system prompt)
+ 2. Fix prompt-cache misses                ~$3.10
+    14 misses: system prompt changed (14, 14 a timestamp/ID)
+    → keep timestamps, IDs and per-user text out of the system prompt;  llmtap xray 3f9a1c2e shows the worst one
+ 3. Drop tools that are never called       ~$2.00
+    3 tool definitions (~2,400 tokens per request) were sent but never called: deploy, sql_query, browser
+    → remove them from the request, or disable the MCP servers they come from
+
+Trade-offs, test quality first:
+ - Try claude-haiku-5-5                    ~$21.40
+    → llmtap whatif claude-haiku-5-5
+```
+
+(An example week.) It only reads what llmtap already recorded: uncached repeated prompts, cache misses with a fixable cause, cache
+expiries, identical requests, tool definitions sent on every call but never used, and a cheaper model in the same
+family (listed apart, since that one can change quality).
+
+**`--auto-cache`** fixes the biggest one for you. For Anthropic requests that set no `cache_control` at all, llmtap
+adds prompt-cache breakpoints on the way out: one after the system prompt (or the tools), and one at the end of the
+conversation once it has a few turns. It skips prefixes shorter than the model's cacheable minimum, never touches a
+request that already manages its own caching, and leaves OpenAI and Bedrock alone. What's stored and replayed is
+what your app sent; the call is tagged `auto_cache` so you can see it working in `llmtap stats --by tag:auto_cache`.
+
+```bash
+llmtap wrap --auto-cache -- python app.py     # or auto_cache = true in llmtap.toml, LLMTAP_AUTO_CACHE=1
+```
+
+## 🤖 MCP server: let your agent see its own spend
+
+```bash
+claude mcp add llmtap -- llmtap mcp
+```
+
+Then ask Claude Code "what have I spent today?" or "why did that last call miss the cache?". The server is
+read-only and local: four tools (`spend_summary`, `recent_requests`, `explain_request`, `optimize`) that read
+llmtap's database over stdio. No network, no writes, no keys. Any MCP client works; the command is `llmtap mcp`.
+
 ## ♻️ Dev cache
 
 ```bash
@@ -476,6 +527,8 @@ Besides the key patterns, `scan` looks for **your own secrets** (values in `.env
 `llmtap keys add`, canaries, and secret-looking environment variables such as CI secrets) in plain, base64, hex,
 URL-encoded and JSON-escaped form. A pattern scanner can't tell that a base64 blob in a recorded API call is your
 production token; this can. It never prints the secret, only where it came from (`PAYMENTS_TOKEN from .env`).
+Key patterns are checked inside base64, hex and URL-encoded text too, so a base64'd `.env` pasted into a fixture is
+caught even when it isn't yours.
 
 ```yaml
 # .github/workflows/secrets.yml
@@ -613,12 +666,14 @@ Every field, env var and flag: **[docs/configuration.md](docs/configuration.md)*
 | `llmtap canary [add\|list\|remove]` | Plant fake secrets in `.env`; llmtap blocks and reports them if they're ever sent ([docs](docs/what-may-leave.md#canaries)) |
 | `llmtap xray [id] [--since today] [--json]` | Context split, tool/MCP bloat and prompt-cache misses with their causes |
 | `llmtap whatif [MODEL…] [--since today]` | What your recorded calls would have cost on other models, and with a working prompt cache |
+| `llmtap optimize [--since 7d] [--json]` | Ranked ways to cut spend (caching, cache misses, duplicates, unused tools, cheaper model) with the fix for each |
+| `llmtap mcp [--setup]` | Read-only MCP server over stdio: `claude mcp add llmtap -- llmtap mcp` |
 | `llmtap statusline [--setup]` | One line of today's spend for Claude Code's status bar |
 | `llmtap clear [--yes]` | Delete recorded history |
 | `llmtap version` | Print the version |
 
 Common flags for `serve` / `wrap`: `--port --host --db --config --quiet --timeout --upstream NAME=URL[,STYLE] --cache
---no-cache --cache-ttl --cassette --mode --allow-miss --guard --pii --budget-daily --budget-session --loop-threshold
+--no-cache --auto-cache --cache-ttl --cassette --mode --allow-miss --guard --pii --budget-daily --budget-session --loop-threshold
 --loop-window --max-call-usd --budget-warn --notify --keys-only --allow-real-keys --leak-check --leak-files --max-request-kb`.
 
 ---

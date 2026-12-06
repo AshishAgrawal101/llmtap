@@ -1,0 +1,300 @@
+"""`llmtap optimize`: where your LLM spend can shrink, ranked by dollars, each with the exact fix.
+
+Everything comes from what llmtap already recorded; no calls are made. Findings are split into
+
+* **free wins**, which cost no quality: prompt caching that's off, cache misses with a fixable cause, cache
+  expiries, identical requests repeated, and tool definitions that are sent on every call but never used;
+* **trade-offs**, which need a quality check first: a cheaper model in the same family.
+
+Each finding is ``{"id", "title", "usd", "detail", "fix", "kind": "free" | "tradeoff"}``. Dollar figures are what
+the period's calls would have cost less; ``per_month`` scales them to 30 days of the same traffic.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from typing import Any, Iterable
+
+from llmtap import autocache
+from llmtap.models import Exchange, Usage
+from llmtap.pricing import cost_usd, format_usd
+
+DAY = 86400.0
+
+
+def _ok(ex: Exchange) -> bool:
+    return ex.source == "upstream" and 200 <= int(ex.status or 0) < 300
+
+
+def _json(text: str) -> Any:
+    try:
+        return json.loads(text) if text and text.lstrip().startswith("{") else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _price(model: str | None, usage: Usage, overrides: dict | None, style: str | None) -> float:
+    try:
+        return float(cost_usd(model, usage, overrides, style))
+    except Exception:
+        return 0.0
+
+
+# ------------------------------------------------------------------------------------------------ findings
+
+def uncached_prefixes(exchanges: list[Exchange], overrides: dict | None = None) -> dict[str, Any] | None:
+    """Anthropic calls that re-send the same system prompt + tools with no cache_control at all."""
+    groups: dict[str, dict[str, Any]] = {}
+    for ex in exchanges:
+        if ex.style != "anthropic" or ex.usage.cache_read_tokens or ex.tags.get(autocache.TAG):
+            continue
+        req = _json(ex.request_body)
+        if not isinstance(req, dict) or autocache.has_cache_control(req):
+            continue
+        prefix = [req.get("tools") or [], req.get("system") or ""]
+        tok = autocache.estimate_tokens(prefix)
+        if tok < autocache.min_cacheable_tokens(ex.model):
+            continue
+        key = hashlib.sha256(json.dumps([ex.model, prefix], sort_keys=True).encode()).hexdigest()
+        g = groups.setdefault(key, {"model": ex.model, "style": ex.style, "tokens": tok, "calls": 0})
+        g["calls"] += 1
+    usd = 0.0
+    calls = 0
+    biggest = 0
+    for g in groups.values():
+        if g["calls"] < 2:
+            continue
+        full = _price(g["model"], Usage(input_tokens=g["tokens"]), overrides, g["style"])
+        read = _price(g["model"], Usage(cache_read_tokens=g["tokens"]), overrides, g["style"])
+        write = _price(g["model"], Usage(cache_write_tokens=g["tokens"]), overrides, g["style"])
+        # first call writes (pays the premium), every later one reads instead of paying full price
+        saved = (g["calls"] - 1) * (full - read) - max(write - full, 0.0)
+        if saved > 0:
+            usd += saved
+            calls += g["calls"]
+            biggest = max(biggest, g["tokens"])
+    if usd <= 0:
+        return None
+    return {"id": "uncached_prefix", "kind": "free", "title": "Turn on prompt caching", "usd": usd,
+            "detail": f"{calls:,} Anthropic calls re-sent the same system prompt/tools (up to ~{biggest:,} tokens) "
+                      "with no cache_control, paying full price every time",
+            "fix": "llmtap wrap --auto-cache -- <your command>   (or add cache_control to your system prompt)"}
+
+
+_MISS_FIX = {
+    "system_changed": "keep timestamps, IDs and per-user text out of the system prompt (put them in the last "
+                      "user message)",
+    "tool_order_changed": "send tools in a fixed order (sort them by name)",
+    "tools_changed": "don't edit tool definitions mid-session",
+}
+
+
+def cache_misses(exchanges: list[Exchange], overrides: dict | None = None) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    try:
+        from llmtap import whatif
+        cs = whatif.cache_savings(exchanges, overrides, top=1)
+    except Exception:
+        return out
+    if cs.get("fixable_usd", 0) > 0:
+        causes = cs.get("fixable") or {}
+        parts = []
+        for cause, d in list(causes.items())[:3]:
+            vol = f", {d['volatile']} a timestamp/ID" if d.get("volatile") else ""
+            parts.append(f"{d['label']} ({d['count']}{vol})")
+        top = (cs.get("top_fixable") or [{}])[0]
+        first = next(iter(causes), "")
+        fix = _MISS_FIX.get(first, "see what changed between the two requests")
+        if top.get("id"):
+            fix += f";  llmtap xray {str(top['id'])[:8]} shows the worst one"
+        n = sum(d["count"] for d in causes.values())
+        out.append({"id": "cache_misses", "kind": "free", "title": "Fix prompt-cache misses", "usd": cs["fixable_usd"],
+                    "detail": f"{n} miss{'es' if n != 1 else ''}: " + "; ".join(parts), "fix": fix})
+    exp = cs.get("expiries") or {}
+    if exp.get("lost_usd", 0) > 0:
+        out.append({"id": "cache_expiries", "kind": "free", "title": "Stop the cache expiring between calls",
+                    "usd": exp["lost_usd"],
+                    "detail": f"{exp['count']} call{'s' if exp['count'] != 1 else ''} came more than 5 minutes after "
+                              "the previous one, after the cache had expired",
+                    "fix": 'use cache_control {"type": "ephemeral", "ttl": "1h"} when calls are 5-60 minutes apart'})
+    return out
+
+
+def duplicates(store: Any, since: float | None) -> dict[str, Any] | None:
+    try:
+        from llmtap.report import find_waste
+        w = find_waste(store, since)
+    except Exception:
+        return None
+    if not w or w.get("savings_usd", 0) <= 0:
+        return None
+    return {"id": "duplicates", "kind": "free", "title": "Stop paying for identical requests", "usd": w["savings_usd"],
+            "detail": f"{w['duplicate_requests']:,} calls repeated an earlier request exactly "
+                      f"({w['duplicate_groups']:,} distinct prompts)",
+            "fix": "llmtap wrap --cache -- <your command>   (while developing; serves repeats locally for $0)"}
+
+
+def _called_tools(req: dict) -> set[str]:
+    """Tool names the model called earlier in this conversation (Anthropic tool_use, OpenAI tool_calls)."""
+    names: set[str] = set()
+    for m in req.get("messages") or []:
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        content = m.get("content")
+        if isinstance(content, list):
+            for b in content:
+                if isinstance(b, dict) and b.get("type") in ("tool_use", "server_tool_use") and b.get("name"):
+                    names.add(str(b["name"]))
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") if isinstance(tc, dict) else None
+            if isinstance(fn, dict) and fn.get("name"):
+                names.add(str(fn["name"]))
+    return names
+
+
+def unused_tools(exchanges: list[Exchange], overrides: dict | None = None,
+                 min_requests: int = 20) -> dict[str, Any] | None:
+    """Tools defined on many calls that the model never called in any conversation of the period."""
+    called: set[str] = set()
+    for ex in exchanges:
+        req = _json(ex.request_body)
+        if isinstance(req, dict):
+            called |= _called_tools(req)
+    if not called:
+        return None          # no tool use seen at all: can't tell unused tools from unrecorded history
+    try:
+        from llmtap import xray
+        summary = xray.tool_bloat_summary(exchanges, overrides, top=10_000)
+    except Exception:
+        return None
+    unused = [t for t in summary.get("top_tools") or []
+              if t.get("name") not in called and int(t.get("requests") or 0) >= min_requests]
+    usd = sum(float(t.get("usd") or 0) for t in unused)
+    if not unused or usd <= 0:
+        return None
+    unused.sort(key=lambda t: -float(t.get("usd") or 0))
+    names = ", ".join(str(t["name"]) for t in unused[:4]) + (f" and {len(unused) - 4} more" if len(unused) > 4 else "")
+    tok = sum(int(t.get("avg_tokens") or 0) for t in unused)
+    return {"id": "unused_tools", "kind": "free", "title": "Drop tools that are never called", "usd": usd,
+            "detail": f"{len(unused)} tool definition{'s' if len(unused) != 1 else ''} (~{tok:,} tokens per request) "
+                      f"were sent but never called: {names}",
+            "fix": "remove them from the request, or disable the MCP servers they come from"}
+
+
+def _family(model: str | None) -> str:
+    m = (model or "").lower()
+    for f in ("claude", "gpt", "gemini", "llama", "deepseek", "mistral"):
+        if f in m:
+            return f
+    return m.split("-", 1)[0]
+
+
+def cheaper_model(exchanges: list[Exchange], overrides: dict | None = None) -> dict[str, Any] | None:
+    spend: dict[str, float] = {}
+    for ex in exchanges:
+        spend[_family(ex.model)] = spend.get(_family(ex.model), 0.0) + float(ex.cost_usd or 0)
+    if not spend:
+        return None
+    fam = max(spend, key=lambda k: spend[k])
+    try:
+        from llmtap import whatif
+        results = whatif.compare(exchanges, None, overrides)
+    except Exception:
+        return None
+    best = None
+    for r in results:
+        if not r.get("ok") or _family(r.get("target")) != fam:
+            continue
+        saved = float(r.get("actual_usd") or 0) - float(r.get("whatif_usd") or 0)
+        if saved > 0 and (best is None or saved > best[0]):
+            best = (saved, r)
+    if best is None:
+        return None
+    saved, r = best
+    pct = 100 * saved / float(r["actual_usd"]) if r.get("actual_usd") else 0
+    return {"id": "cheaper_model", "kind": "tradeoff", "title": f"Try {r['target']}", "usd": saved,
+            "detail": f"the same calls repriced on {r['target']} would cost {pct:.0f}% less; check quality on "
+                      "a sample first",
+            "fix": f"llmtap whatif {r['target']}"}
+
+
+# ------------------------------------------------------------------------------------------------ report
+
+def analyze(store: Any, since: float | None = None, overrides: dict | None = None,
+            now: float | None = None) -> dict[str, Any]:
+    """The full optimize report for the period. Never raises."""
+    now = time.time() if now is None else now
+    try:
+        exchanges = sorted((e for e in store.iter_light(since) if _ok(e)), key=lambda e: e.ts)
+    except Exception:
+        exchanges = []
+    spent = sum(float(e.cost_usd or 0) for e in exchanges)
+    first = exchanges[0].ts if exchanges else now
+    days = max((now - (since if since is not None else first)) / DAY, 1.0)
+    findings: list[dict[str, Any]] = []
+    for step in (lambda: [uncached_prefixes(exchanges, overrides)], lambda: cache_misses(exchanges, overrides),
+                 lambda: [duplicates(store, since)], lambda: [unused_tools(exchanges, overrides)],
+                 lambda: [cheaper_model(exchanges, overrides)]):
+        try:
+            findings += [f for f in step() if f]
+        except Exception:  # pragma: no cover - one broken analysis never hides the others
+            continue
+    free = sorted((f for f in findings if f["kind"] == "free"), key=lambda f: -float(f["usd"]))
+    trade = sorted((f for f in findings if f["kind"] == "tradeoff"), key=lambda f: -float(f["usd"]))
+    # Findings can overlap (a repeated request is also an uncached prefix): claim each dollar once, biggest first,
+    # so the free wins never add up to more than was spent.
+    left = spent
+    for f in free:
+        f["usd"] = max(min(float(f["usd"]), left), 0.0)
+        left -= f["usd"]
+    for f in trade:
+        f["usd"] = min(float(f["usd"]), spent)
+    free = [f for f in free if f["usd"] > 0]
+    for f in free + trade:
+        f["usd"] = round(f["usd"], 6)
+        f["per_month"] = round(f["usd"] * 30 / days, 2)
+    free_usd = sum(f["usd"] for f in free)
+    return {"calls": len(exchanges), "spent_usd": round(spent, 6), "days": round(days, 2),
+            "free_usd": round(free_usd, 6), "free_pct": round(100 * free_usd / spent, 1) if spent > 0 else None,
+            "free_per_month": round(free_usd * 30 / days, 2), "free": free, "tradeoffs": trade}
+
+
+def render_text(r: dict[str, Any], period: str = "", color: bool = False) -> str:
+    from llmtap import term
+
+    def p(s: str, *styles: str) -> str:
+        return term.paint(s, *styles, color=color) if styles else s
+
+    lines = [p(f"llmtap optimize · {period or 'all time'} · {r['calls']:,} calls · {format_usd(r['spent_usd'])} spent",
+               "bold"), ""]
+    if not r["calls"]:
+        lines.append("No successful calls recorded in that period. Run something through llmtap, or widen --since.")
+        return chr(10).join(lines)
+    if not r["free"] and not r["tradeoffs"]:
+        lines.append(p("Nothing to fix: no repeated uncached prompts, fixable cache misses, duplicate requests or "
+                       "unused tools found.", "green"))
+        return chr(10).join(lines)
+    if r["free"]:
+        pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
+        lines.append(p(f"Free wins, no quality change: ~{format_usd(r['free_usd'])}{pct}", "bold", "green"))
+        for i, f in enumerate(r["free"], 1):
+            lines.append(f" {i}. {f['title']:<38} {p('~' + format_usd(f['usd']), 'bold')}")
+            lines.append("    " + p(f["detail"], "dim"))
+            lines.append("    " + p("→ " + f["fix"], "cyan"))
+        lines.append("")
+    if r["tradeoffs"]:
+        lines.append(p("Trade-offs, test quality first:", "bold", "yellow"))
+        for f in r["tradeoffs"]:
+            lines.append(f" - {f['title']:<38} {p('~' + format_usd(f['usd']), 'bold')}")
+            lines.append("    " + p(f["detail"], "dim"))
+            lines.append("    " + p("→ " + f["fix"], "cyan"))
+        lines.append("")
+    if r["free"]:
+        lines.append(f"At this rate the free wins are worth ~{format_usd(r['free_per_month'])} a month.")
+    return chr(10).join(lines)
+
+
+def findings_of(r: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    yield from r.get("free") or []
+    yield from r.get("tradeoffs") or []

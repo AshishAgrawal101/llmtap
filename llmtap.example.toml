@@ -37,6 +37,7 @@ leak_check = "block"          # "off" | "warn" | "block": your real secrets (sto
 leak_files = ""               # comma-separated KEY=VALUE files to fingerprint; "" = .env* where llmtap starts
 keys_only = false             # refuse requests that carry a real API key instead of a llmtap-key-<name> placeholder
 allow_real_keys = false       # true: accept real keys even for providers that have a stored key
+auto_cache = false            # add prompt-cache breakpoints to Anthropic requests that have none
 max_request_kb = 0            # 0 = no limit; refuse bigger request bodies
 
 # --- upstreams ----------------------------------------------------------------------------------

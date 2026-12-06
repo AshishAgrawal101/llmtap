@@ -12,8 +12,11 @@ Nothing here ever prints or returns a secret value: hits carry a masked preview 
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import fnmatch
 import os
+import re
 import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -146,6 +149,57 @@ def _line_text(text: str, offset: int) -> str:
     return text[s:] if e < 0 else text[s:e]
 
 
+_B64_RUN = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
+_HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}){20,}(?![0-9A-Fa-f])")
+_URL_RUN = re.compile(r"[A-Za-z0-9._~+\-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9._~+\-]*){3,}")
+_HEX_ONLY = re.compile(r"[0-9A-Fa-f]+")
+_MAX_DECODED_RUNS = 2000
+
+
+def _printable(raw: bytes) -> str | None:
+    """``raw`` as text if it is UTF-8 and almost all printable (decoded images, hashes and noise are not)."""
+    try:
+        t = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if len(t) < 8:
+        return None
+    ok = sum(1 for ch in t if ch.isprintable() or ch in "\r\n\t")
+    return t if ok >= 0.95 * len(t) else None
+
+
+def _decoded_runs(text: str) -> Iterator[tuple[int, str, str]]:
+    """(offset, encoding, decoded text) for every base64 / hex / URL-encoded run that decodes to readable text."""
+    n = 0
+    for m in _HEX_RUN.finditer(text):
+        t = _printable(bytes.fromhex(m.group()))
+        if t is not None:
+            n += 1
+            yield m.start(), "hex", t
+    for m in _B64_RUN.finditer(text):
+        run = m.group()
+        if n >= _MAX_DECODED_RUNS:
+            return
+        if _HEX_ONLY.fullmatch(run):
+            continue                      # handled as hex above
+        core = run.rstrip("=")
+        alt = "-" in core or "_" in core
+        try:
+            raw = (base64.urlsafe_b64decode if alt else base64.b64decode)(core + "=" * (-len(core) % 4))
+        except (binascii.Error, ValueError):
+            continue
+        t = _printable(raw)
+        if t is not None:
+            n += 1
+            yield m.start(), "base64", t
+    if "%" in text:
+        from urllib.parse import unquote_plus
+        for m in _URL_RUN.finditer(text):
+            t = unquote_plus(m.group())
+            if t != m.group():
+                yield m.start(), "URL", t
+
+
 def scan_text(text: str, label: str, tripwire: Tripwire | None = None, pii: bool = False) -> list[Hit]:
     hits: list[Hit] = []
     spans: list[tuple[int, int]] = []
@@ -177,6 +231,19 @@ def scan_text(text: str, label: str, tripwire: Tripwire | None = None, pii: bool
             continue                      # documentation examples ("sk-ant-...", AWS's published example keys)
         ln, col = line_col(text, f.start)
         hits.append(Hit(label, ln, col, f.kind, f.preview))
+        spans.append((f.start, f.end))
+    # pattern secrets hidden in an encoding (a base64'd .env, a hex-encoded key, a URL-encoded token)
+    for pos, enc, decoded in _decoded_runs(text):
+        if any(s <= pos < e for s, e in spans) or ALLOW_MARK in _line_text(text, pos):
+            continue
+        for f in guard.scan_text(decoded, pii=pii):
+            value = decoded[f.start:f.end]
+            if value.lstrip("\"'`").startswith(_PLACEHOLDER_PREFIXES) or any(x in value for x in _DOC_EXAMPLES):
+                continue
+            ln, col = line_col(text, pos)
+            if (ln, col, f.kind) in {(h.line, h.col, h.kind) for h in hits}:
+                continue
+            hits.append(Hit(label, ln, col, f.kind, f"{f.preview}, {enc}-encoded"))
     hits.sort(key=lambda h: (h.line, h.col))
     return hits
 

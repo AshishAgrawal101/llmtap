@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+llmtap 1.0: it now helps you spend less, not just see what you spent.
+
+### Added
+
+- **`llmtap optimize`**: where your LLM bill can shrink, ranked by dollars, with the exact fix for each. Free wins
+  (no quality change): prompt caching that's off, cache misses with a fixable cause, cache expiries, identical
+  requests repeated, and tool definitions sent on every call but never used. Trade-offs listed apart: a cheaper
+  model in the same family. Overlapping findings are counted once, so the total never exceeds what you spent.
+  Reads only what llmtap recorded; `--json` for scripts.
+- **`--auto-cache`** (`auto_cache = true`, `LLMTAP_AUTO_CACHE=1`): adds prompt-cache breakpoints to Anthropic
+  Messages requests that set no `cache_control`, after the system prompt (or tools) and at the conversation tail
+  once it has a few turns. Prefixes under the model's cacheable minimum are skipped, requests that manage their
+  own caching are untouched, and OpenAI / Bedrock traffic is left alone. The stored and replayed request is what
+  your app sent; calls are tagged `auto_cache`.
+- **`llmtap mcp`**: a read-only MCP server over stdio (`claude mcp add llmtap -- llmtap mcp`) with
+  `spend_summary`, `recent_requests`, `explain_request` and `optimize` tools, so an agent can see its own spend
+  and why its cache missed. No network, no writes, no keys.
+- **`llmtap scan` decodes before matching**: key patterns are now found inside base64 (standard and URL-safe),
+  hex and URL-encoded text, so a base64'd `.env` pasted into a fixture is caught. Decoded images, hashes and
+  other binary noise are ignored.
+
 ## [0.7.1] - 2026-12-04
 
 ### Added
@@ -323,7 +346,8 @@ First public release.
 - **`llmtap demo`**: built-in mock upstream and traffic generator for trying everything without an API key.
 - Composite GitHub Action (`action.yml`) for replaying cassettes in CI.
 
-[Unreleased]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/AshishAgrawal101/llmtap/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.1...v1.0.0
 [0.7.1]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.5.0...v0.6.0
