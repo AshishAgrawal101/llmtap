@@ -320,6 +320,68 @@ def _hist_weight(ts: float, now: float) -> float:
     return day * (0.55 + 0.45 * (1 - (now - ts) / (7 * 86400)))
 
 
+_AGENT_STEPS = [("Read", {"file_path": "billing/proration.py"}), ("Grep", {"pattern": "ROUND_HALF_UP"}),
+                ("Bash", {"command": "pytest -q tests/test_billing.py"}), ("Edit", {"file_path": "billing/proration.py",
+                 "old_string": "merged[-1][1] = end", "new_string": "merged[-1][1] = max(merged[-1][1], end)"})]
+
+
+def _hist_agent_body(model: str, prompt: str, steps: list[tuple[str, dict, str]], stamp: str | None) -> dict[str, Any]:
+    """A coding-agent request shaped like the real thing: a cached system prompt, tool definitions (the MCP ones
+    never used), and the tool-use history so far."""
+    msgs: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+    for i, (name, args, result) in enumerate(steps):
+        tid = f"toolu_{i:03d}{sum(map(ord, prompt)) % 99991:05d}"
+        msgs.append({"role": "assistant", "content": [{"type": "text", "text": f"Step {i + 1}: checking with {name}."},
+                                                      {"type": "tool_use", "id": tid, "name": name, "input": args}]})
+        msgs.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": result}]})
+    system = (f"Current time: {stamp}\n\n" if stamp else "") + _AGENT_SYSTEM
+    return {"model": model, "max_tokens": 8192,
+            "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            "tools": _AGENT_TOOLS, "messages": msgs}
+
+
+def _hist_agent_sessions(out: list[Exchange], now: float, rng: random.Random) -> None:
+    """Make each coding-agent session a real conversation: calls seconds apart that grow turn by turn, so the prompt
+    cache hits, expires after a coffee break, and misses all session long when the agent stamps the time into its
+    system prompt."""
+    from llmtap.pricing import cost_usd
+    sessions: dict[str, list[Exchange]] = {}
+    for ex in out:
+        if ex.tags.get("feature") == "coding-agent" and ex.tags.get("session"):
+            sessions.setdefault(ex.tags["session"], []).append(ex)
+    for sid, calls in sessions.items():
+        calls.sort(key=lambda e: e.ts)
+        srng = random.Random(f"{sid}:{rng.random()}")
+        prompt = srng.choice(_HIST_PROMPTS["coding-agent"])
+        stamped = srng.random() < 0.12                       # this agent puts the current time in its system prompt
+        steps = []
+        for i in range(60):
+            name, args = _AGENT_STEPS[srng.randrange(len(_AGENT_STEPS))]
+            steps.append((name, args, f"{srng.randint(40, 400)} passed, {srng.randint(0, 3)} failed in "
+                          f"{srng.uniform(2, 40):.2f}s" if name == "Bash" else _PY_SNIPPET * srng.randint(4, 12)))
+        ts = calls[0].ts
+        prev_ts: float | None = None
+        for k, ex in enumerate(calls):
+            if k:
+                ts += srng.uniform(360, 1500) if srng.random() < 0.1 else srng.uniform(6, 75)   # break, or working
+            ex.ts = min(ts, now - 90)
+            body = _hist_agent_body(ex.model or "claude-sonnet-5-5", prompt, steps[: min(len(steps), 2 + 3 * k)],
+                                    time.strftime("%H:%M", time.localtime(ex.ts)) if stamped else None)
+            ex.request_body = json.dumps(body)
+            if ex.source != "upstream" or ex.status != 200:
+                continue
+            prefix = len(ex.request_body) // 4
+            u = ex.usage
+            u.input_tokens = max(20, int(srng.lognormvariate(math.log(300), 0.5)))
+            u.cache_read_tokens = u.cache_write_tokens = 0
+            if prev_ts is None or stamped or ex.ts - prev_ts > 300:
+                u.cache_write_tokens = prefix
+            else:
+                u.cache_read_tokens = prefix
+            prev_ts = ex.ts
+            ex.cost_usd = cost_usd(ex.model, u, style=ex.style)
+
+
 def history(n: int, now: float | None = None, days: float = 7.0, seed: int = 4141) -> list[Exchange]:
     """``n`` synthetic exchanges spread over the past ``days`` (for ``llmtap demo --history``): a coding agent with big,
     mostly cached prompts, chat features, embeddings, cache hits, a few loops, rate limits and leaked keys."""
@@ -338,6 +400,8 @@ def history(n: int, now: float | None = None, days: float = 7.0, seed: int = 414
         model, prov, _w, feature, in_med, out_med, lat_med, agent = rng.choices(_HIST_MIX, weights)[0]
         style = "anthropic" if prov == "anthropic" else "openai"
         prompt = rng.choice(_HIST_PROMPTS[feature])
+        if not agent and feature != "rag-index" and rng.random() > 0.08:   # ~8% are exact repeats, like real traffic
+            prompt = f"{prompt} (ref {rng.randint(10000, 99999)})"
         u = Usage(input_tokens=max(8, int(rng.lognormvariate(math.log(in_med), 0.55))),
                   output_tokens=0 if not out_med else max(5, int(rng.lognormvariate(math.log(out_med), 0.6))))
         if agent:                                   # long-running agent: most of the prompt comes from the cache
@@ -351,11 +415,12 @@ def history(n: int, now: float | None = None, days: float = 7.0, seed: int = 414
                       ("/v1/embeddings" if feature == "rag-index" else "/v1/chat/completions"),
                       tags={"feature": feature}, streamed=feature in ("coding-agent", "code-review", "support-bot"))
         if agent:
-            ex.tags["session"] = f"agent-run-{int((now - ts) // 2400) % 97 + 1}"
+            ex.tags["session"] = f"agent-run-{int((now - ts) // 2400) + 1}"
         msgs = [{"role": "user", "content": prompt}]
-        ex.request_body = json.dumps({"model": model, "max_tokens": 4096, "messages": msgs} if style == "anthropic"
-                                     else ({"model": model, "input": prompt} if feature == "rag-index"
-                                           else {"model": model, "messages": msgs}))
+        if not agent:
+            ex.request_body = json.dumps({"model": model, "max_tokens": 4096, "messages": msgs} if style == "anthropic"
+                                         else ({"model": model, "input": prompt} if feature == "rag-index"
+                                               else {"model": model, "messages": msgs}))
         ex.output_text = "" if feature == "rag-index" else f"(demo) answer to: {prompt}"[:120]
         ex.latency_ms = max(40.0, rng.lognormvariate(math.log(lat_med), 0.45))
         ex.ttft_ms = min(ex.latency_ms, rng.uniform(250, 1400)) if ex.streamed else None
@@ -380,6 +445,7 @@ def history(n: int, now: float | None = None, days: float = 7.0, seed: int = 414
                                   "start": 0, "end": 0}]
             ex.request_body = ex.request_body.replace(prompt, prompt + " export AWS_ACCESS_KEY_ID=[REDACTED:aws_access_key]")
         out.append(ex)
+    _hist_agent_sessions(out, now, rng)
     out.sort(key=lambda e: e.ts)
     return out
 

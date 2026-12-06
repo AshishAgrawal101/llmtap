@@ -458,15 +458,17 @@ Free wins, no quality change: ~$14.90 (39% of spend)
     14 misses: system prompt changed (14, 14 a timestamp/ID)
     → keep timestamps, IDs and per-user text out of the system prompt;  llmtap xray 3f9a1c2e shows the worst one
  3. Drop tools that are never called       ~$2.00
-    3 tool definitions (~2,400 tokens per request) were sent but never called: deploy, sql_query, browser
-    → remove them from the request, or disable the MCP servers they come from
+    9 tool definitions (~2,400 tokens per request) were sent but never called: mcp__jira__create_issue, ...
+    → turn off the jira MCP server when you don't need it: no tool from it was called (Claude Code: claude mcp remove jira)
 
 Trade-offs, test quality first:
  - Try claude-haiku-5-5                    ~$21.40
     → llmtap whatif claude-haiku-5-5
 ```
 
-(An example week.) It only reads what llmtap already recorded: uncached repeated prompts, cache misses with a fixable cause, cache
+(An example week.) The same list is on the dashboard (**Ways to spend less**, press `s`) with copyable fixes and a button that opens the
+worst cache miss in the X-ray, in `llmtap report`, at the end of every `llmtap wrap` run, and under `llmtap stats`.
+It only reads what llmtap already recorded: uncached repeated prompts, cache misses with a fixable cause, cache
 expiries, identical requests, tool definitions sent on every call but never used, and a cheaper model in the same
 family (listed apart, since that one can change quality).
 

@@ -687,7 +687,17 @@ def build_report(store: Any, since: float | None = None, now: float | None = Non
                   "est_prevented_usd": prevented, "groups": loop_rows[:TOP_N]},
         "xray": xray_section,
         "insights": insights,
+        "optimize": _optimize_section(store, since, overrides, now),
     }
+
+
+def _optimize_section(store: Any, since: float | None, overrides: dict | None, now: float) -> dict[str, Any] | None:
+    """``llmtap optimize`` for the report's "Ways to spend less" panel; None if it can't run."""
+    try:
+        from llmtap import optimize
+        return optimize.analyze(store, since, overrides, now=now, max_requests=50_000)
+    except Exception:  # pragma: no cover - the report never fails because of one panel
+        return None
 
 
 # --------------------------------------------------------------------------------------------
@@ -1050,7 +1060,17 @@ def render_html(data: dict[str, Any]) -> str:
         f'<span class="chip">generated {_e(_gen_label(data))}</span></header>')
 
     # hero
-    if w["savings_usd"] > 0:
+    opt_h = data.get("optimize") or {}
+    if opt_h.get("free") and float(opt_h.get("free_usd") or 0) > w["savings_usd"]:
+        top = opt_h["free"][0]
+        n_wins = len(opt_h["free"])
+        add('<section class="hero"><div class="kicker">Ways to spend less</div>'
+            f'<div class="big">{_e(_usd(opt_h["free_usd"]))} avoidable</div>'
+            f'<p>{_e(n_wins)} free fix{"es" if n_wins != 1 else ""} that keep output quality the same'
+            + (f' — {_e(round(opt_h["free_pct"]))}% of your spend' if opt_h.get("free_pct") is not None else "")
+            + f'. Biggest: {_e(top["title"].lower())} (~{_e(_usd(top["usd"]))}). The full list is below, or run '
+            '<code>llmtap optimize</code>.</p></section>')
+    elif w["savings_usd"] > 0:
         add('<section class="hero"><div class="kicker">Waste finder</div>'
             f'<div class="big">{_e(_usd(w["savings_usd"]))} wasted</div>'
             f'<p>{_e(_n(w["duplicate_requests"]))} duplicate request{"s" if w["duplicate_requests"] != 1 else ""} across '
@@ -1078,6 +1098,23 @@ def render_html(data: dict[str, Any]) -> str:
         f'<div class="d">{_e(_n(t["cache_hits"]))} from cache/replay</div></div>'
         f'<div class="card {gcls}"><div class="k">Guard findings</div><div class="v">{_e(_n(g["total"]))}</div>'
         f'<div class="d">{_e(_n(t["blocked"]))} requests blocked</div></div></div>')
+
+    # ways to spend less (llmtap optimize)
+    opt = data.get("optimize") or {}
+    if opt.get("free") or opt.get("tradeoffs"):
+        free_tag = (f'<span class="tag good">~{_e(_usd(opt["free_usd"]))} free'
+                    + (f' · {_e(round(opt["free_pct"]))}% of spend' if opt.get("free_pct") is not None else "")
+                    + "</span>") if opt.get("free") else ""
+        add(f'<section class="panel"><h2>Ways to spend less <span class="n">ranked by dollars · from '
+            f'<span class="mono">llmtap optimize</span></span>{free_tag}</h2><div class="tw"><table><thead><tr>'
+            '<th>What</th><th>Fix</th><th class="r">Saves</th><th class="r">Per month</th></tr></thead><tbody>')
+        for f in list(opt.get("free") or []) + list(opt.get("tradeoffs") or []):
+            trade = f.get("kind") == "tradeoff"
+            add(f'<tr><td class="p"><b>{_e(f["title"])}</b>{" <span class=n>(check quality first)</span>" if trade else ""}'
+                f'<br><span class="n">{_e(f["detail"])}</span></td><td class="mono">{_e(f["fix"])}</td>'
+                f'<td class="r{"" if trade else " save"}">~{_e(_usd(f["usd"]))}</td>'
+                f'<td class="r">~{_e(_usd(f.get("per_month", 0)))}</td></tr>')
+        add("</tbody></table></div></section>")
 
     # model + day
     add('<div class="grid"><section class="panel"><h2>Cost by model</h2>' + _bars(data["by_model"]) + "</section>"
@@ -1207,6 +1244,13 @@ def render_markdown(data: dict[str, Any]) -> str:
     L.append(f"| TTFT p50 | {_ms(lat['ttft_p50_ms'])} |")
     L.append(f"| Error rate | {_pct(t['error_rate'])} ({_n(t['errors'])} failed) |")
     L.append(f"| Blocked requests | {_n(t['blocked'])} |")
+    opt = data.get("optimize") or {}
+    if opt.get("free") or opt.get("tradeoffs"):
+        L += ["", f"### Ways to spend less (~{_usd(opt.get('free_usd', 0))} free)", "",
+              "| What | Fix | Saves |", "|---|---|---:|"]
+        for f in list(opt.get("free") or []) + list(opt.get("tradeoffs") or []):
+            what = f["title"] + (" (trade-off: check quality first)" if f.get("kind") == "tradeoff" else "")
+            L.append(f"| {_md(what)} | {_md(f['fix'])} | ~{_usd(f['usd'])} |")
     if data["by_model"]:
         L += ["", "### Cost by model", "", "| Model | Requests | Tokens | Cost |", "|---|---:|---:|---:|"]
         for r in data["by_model"][:8]:

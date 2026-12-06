@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import queue
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Protocol
@@ -265,6 +266,7 @@ def _stats(tap: "LLMTap", qs: dict[str, list[str]]) -> dict[str, Any]:
         "guard_pii": cfg.guard_pii,
         "cache": bool(cfg.cache),
         "cache_ttl_s": cfg.cache_ttl_s,
+        "auto_cache": bool(getattr(cfg, "auto_cache", False)),
         "budget_daily_usd": cfg.budget_daily_usd,
         "budget_session_usd": cfg.budget_session_usd,
         "loop_threshold": cfg.loop_threshold,
@@ -356,6 +358,32 @@ def _xray_summary(tap: "LLMTap", qs: dict[str, list[str]]) -> dict[str, Any]:
     out["since"] = since
     out["capped"] = capped
     out["max_requests"] = XRAY_MAX_REQUESTS
+    return out
+
+
+OPTIMIZE_MAX_REQUESTS = 20000     # the savings card analyses at most the most recent N successful calls
+OPTIMIZE_TTL_S = 30.0             # ...and reuses a result for this long (it is a whole-week scan)
+_OPT_MEMO: dict[Any, tuple[float, dict[str, Any]]] = {}
+_OPT_LOCK = threading.Lock()
+
+
+def _optimize(tap: "LLMTap", qs: dict[str, list[str]]) -> dict[str, Any]:
+    """``llmtap optimize`` for the dashboard's savings card (default: the last 7 days)."""
+    from . import optimize
+    since = _since(qs, default=time.time() - 7 * 86400)
+    key = (id(tap), None if since is None else int(since // 60))
+    now = time.time()
+    with _OPT_LOCK:
+        hit = _OPT_MEMO.get(key)
+        if hit and now - hit[0] < OPTIMIZE_TTL_S and _first(qs, "fresh") is None:
+            return hit[1]
+    out = optimize.analyze(tap.store, since, _overrides(tap), now=now, max_requests=OPTIMIZE_MAX_REQUESTS)
+    out["since"] = since
+    out["auto_cache"] = bool(getattr(tap.cfg, "auto_cache", False))
+    with _OPT_LOCK:
+        if len(_OPT_MEMO) > 16:
+            _OPT_MEMO.clear()
+        _OPT_MEMO[key] = (now, out)
     return out
 
 
@@ -560,6 +588,9 @@ def handle_internal(tap: "LLMTap", method: str, path: str, headers: Any, body: b
                 return True
             if sub == "/api/xray":
                 _json(respond, _xray_summary(tap, qs))
+                return True
+            if sub == "/api/optimize":
+                _json(respond, _optimize(tap, qs))
                 return True
             if sub.startswith("/api/exchanges/") and sub.rstrip("/").endswith("/xray"):
                 ex_id = sub[len("/api/exchanges/"):].rstrip("/")[: -len("/xray")].strip("/")

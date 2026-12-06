@@ -25,9 +25,23 @@ llmtap 1.0: it now helps you spend less, not just see what you spent.
 - **`llmtap mcp`**: a read-only MCP server over stdio (`claude mcp add llmtap -- llmtap mcp`) with
   `spend_summary`, `recent_requests`, `explain_request` and `optimize` tools, so an agent can see its own spend
   and why its cache missed. No network, no writes, no keys.
+- **Savings everywhere you look**: the dashboard has a "Ways to spend less" card (press `s`) with copyable fixes
+  and a button that opens the worst cache miss in the X-ray tab; `llmtap report` (HTML and Markdown) gets the
+  same list and leads with the total avoidable spend; `llmtap wrap` ends with what the run could have saved and
+  the biggest fix; `llmtap stats` adds the same line. The unused-tools finding names the MCP servers none of
+  whose tools were called.
+- **Dashboard**: an `auto-cache` status pill, and header pills that drop whole (least useful first) on narrow
+  windows instead of spilling out of the header.
 - **`llmtap scan` decodes before matching**: key patterns are now found inside base64 (standard and URL-safe),
   hex and URL-encoded text, so a base64'd `.env` pasted into a fixture is caught. Decoded images, hashes and
   other binary noise are ignored.
+
+### Changed
+
+- **`llmtap demo --history` tells a real story**: coding-agent sessions are now actual conversations that grow
+  turn by turn (system prompt, tool definitions, tool-use history), with coffee-break cache expiries, one agent
+  that stamps the time into its system prompt, and MCP servers whose tools are never used. The X-ray card shows
+  a real system / tools / history split instead of "new input 100%", and `optimize` has something to find.
 
 ## [0.7.1] - 2026-12-04
 

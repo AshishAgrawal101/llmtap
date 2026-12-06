@@ -68,7 +68,7 @@ header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px
 .live.off .dot{background:var(--bad)} .live.off{color:var(--bad)}
 @keyframes pulse{0%{transform:scale(.5);opacity:.9}100%{transform:scale(2);opacity:0}}
 .spacer{flex:1}
-.pills{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pills{display:flex;gap:6px;flex-wrap:nowrap;justify-content:flex-start;min-width:0;overflow:hidden}
 .pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;color:var(--text2);white-space:nowrap}
 .pill b{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
 .pill i{width:6px;height:6px;border-radius:50%;background:var(--border2);display:inline-block}
@@ -322,6 +322,30 @@ tr.leak td:first-child{box-shadow:inset 2px 0 0 var(--bad)}
 .xleg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0}
 .xleg b{color:var(--text);font-weight:500;margin-left:5px;font-variant-numeric:tabular-nums}
 .xsum{margin-bottom:16px}
+.optcard{margin-bottom:16px;scroll-margin-top:64px}
+.optcard .card-h .tot{margin-left:auto;display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums}
+.optcard .tot b{font-size:20px;font-weight:600;letter-spacing:-.03em;color:var(--good)}
+.optcard .tot span{color:var(--muted);font-size:12.5px}
+.opt-list{padding:6px 8px 10px}
+.orow{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:10px 8px;border-radius:8px}
+.orow+.orow{border-top:1px solid var(--border)}
+.orow .n{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:11.5px;font-weight:600;color:var(--good);background:var(--good-bg);margin-top:1px}
+.orow.trade .n{color:var(--warn);background:var(--warn-bg)}
+.orow .t{font-weight:600;font-size:13.5px;letter-spacing:-.01em}
+.orow .t .tag{font-weight:500;font-size:11px;color:var(--warn);background:var(--warn-bg);border-radius:4px;padding:1px 6px;margin-left:8px;vertical-align:1px}
+.orow .d{color:var(--muted);font-size:12.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orow .fx{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:7px;font-size:12.5px;color:var(--text2)}
+.orow .fx code{font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:2px 7px;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orow .fx button{height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--border);background:var(--panel);color:var(--text2);font-size:11.5px;cursor:pointer}
+.orow .fx button:hover{color:var(--text);border-color:var(--border2);background:var(--hover)}
+.orow .fx .note{color:var(--muted)}
+.orow .u{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.orow .u b{display:block;font-size:14px;font-weight:600}
+.orow:not(.trade) .u b{color:var(--good)}
+.orow .u span{font-size:11.5px;color:var(--muted)}
+.opt-ok{display:flex;align-items:center;gap:10px;padding:14px 16px 16px;color:var(--text2);font-size:13px}
+.opt-ok i{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none}
+.opt-ok code{font-family:var(--mono);font-size:12px}
 .xs-body{display:grid;grid-template-columns:repeat(3,minmax(0,200px)) minmax(0,1fr);gap:14px 28px;align-items:center;padding:10px 16px 16px}
 .xs-k .k{font-size:12px;font-weight:500;color:var(--muted)}
 .xs-k .v{font-size:20px;font-weight:600;letter-spacing:-.03em;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -381,7 +405,7 @@ footer .keys{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
 .toast.show{opacity:1;transform:none}
 
 @media (max-width:1280px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:1000px){.charts{grid-template-columns:minmax(0,1fr)} .pills .pill.opt{display:none} .cmdk{min-width:0} .cmdk .lbl{display:none}}
+@media (max-width:1000px){.charts{grid-template-columns:minmax(0,1fr)} .pills .pill.opt{display:none} .orow{grid-template-columns:22px minmax(0,1fr)} .orow .u{grid-column:2;text-align:left} .orow .u b{display:inline;margin-right:6px} .cmdk{min-width:0} .cmdk .lbl{display:none}}
 @media (max-width:900px){.c-ttft,.t-ttft,.c-st,.t-st{display:none} table{min-width:760px} .metrics{grid-template-columns:repeat(3,minmax(0,1fr))} .pills{display:none}}
 @media (max-width:760px){header{padding:0 14px;gap:8px} main{padding:16px 14px 30px} .stats{grid-template-columns:repeat(2,minmax(0,1fr))} .urlchip,.hsep{display:none} .search{flex-basis:100%;order:5;margin-left:0} .kv{grid-template-columns:120px minmax(0,1fr)} footer{padding:0 14px 20px} footer .keys{display:none}}
 </style>
@@ -454,6 +478,11 @@ footer .keys{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
       <div class="xs-k"><div class="k">Lost to cache misses</div><div class="v" id="xsLost">—</div><div class="d" id="xsLostD">&nbsp;</div></div>
       <div class="xs-mix"><div class="xbar" id="xsBar"></div><div class="xleg" id="xsLeg"></div></div>
     </div>
+  </section>
+
+  <section class="card optcard" id="opt" style="display:none" aria-label="Ways to spend less">
+    <div class="card-h"><h3>Ways to spend less</h3><span class="sub" id="optSub"></span><div class="tot" id="optTot"></div></div>
+    <div id="optBody"></div>
   </section>
 
   <section class="card tcard">
@@ -583,6 +612,16 @@ function animate(el, to, fmt){
 }
 
 /* ---------- header pills ---------- */
+/* drop whole pills (off ones first, then optional ones, then from the right) until the row fits: never clip one */
+function fitPills(){
+  var box = $('#pills'), ps = [].slice.call(box.children);
+  ps.forEach(function(p){ p.style.display = ''; });
+  var order = ps.filter(function(p){ return p.classList.contains('off'); })
+    .concat(ps.filter(function(p){ return p.classList.contains('opt') && !p.classList.contains('off'); }))
+    .concat(ps.filter(function(p){ return !p.classList.contains('off') && !p.classList.contains('opt'); }).reverse());
+  for (var i = 0; i < order.length && box.scrollWidth > box.clientWidth + 1; i++) order[i].style.display = 'none';
+}
+var fitT = null; window.addEventListener('resize', function(){ clearTimeout(fitT); fitT = setTimeout(fitPills, 80); });
 function renderPills(st){
   var c = st.config || {}, h = [];
   var g = c.guard || 'off', gc = g === 'off' ? '' : g === 'warn' ? 'w' : g === 'block' ? 'b' : 'a';
@@ -594,10 +633,12 @@ function renderPills(st){
   else if (sess > 0){ btxt = fmtUsdShort(st.session_spent) + ' / ' + fmtUsdShort(sess); bc = 'g'; }
   else btxt = 'no cap';
   h.push('<span class="pill '+bc+'" title="Spend cap"><i></i><span class="k">budget</span><b>'+esc(btxt)+'</b></span>');
+  h.push('<span class="pill '+(c.auto_cache?'g':'off')+'" title="'+(c.auto_cache ? 'Auto prompt caching: adds cache breakpoints to Anthropic requests that set none' : 'Auto prompt caching is off: run with --auto-cache')+'"><i></i><span class="k">auto-cache</span><b>'+(c.auto_cache?'on':'off')+'</b></span>');
   h.push('<span class="pill opt '+(c.loop_threshold>0?'g':'')+'" title="Runaway-agent loop breaker"><i></i><span class="k">loop</span><b>'+(c.loop_threshold>0 ? esc(c.loop_threshold)+'× / '+esc(c.loop_window_s)+'s' : 'off')+'</b></span>');
   var cas = st.cassette;
-  h.push('<span class="pill '+(cas?'p':'')+'" title="'+esc(cas ? 'Cassette: '+cas.path : 'Cassette record/replay')+'"><i></i><span class="k">cassette</span><b>'+(cas ? esc(cas.mode)+' · '+fmtInt(cas.entries) : 'off')+'</b></span>');
+  h.push('<span class="pill '+(cas?'p':'off')+'" title="'+esc(cas ? 'Cassette: '+cas.path : 'Cassette record/replay')+'"><i></i><span class="k">cassette</span><b>'+(cas ? esc(cas.mode)+' · '+fmtInt(cas.entries) : 'off')+'</b></span>');
   $('#pills').innerHTML = h.join('');
+  fitPills();
   if (st.version) $('#ver').textContent = 'v' + st.version;
 }
 
@@ -728,7 +769,7 @@ function drawSparks(){
 /* ---------- stats refresh ---------- */
 function refreshStats(){
   S.lastStatsAt = Date.now(); var start = rangeStart();
-  loadXraySum(false);
+  loadXraySum(false); loadOpt(false);
   return api('/api/stats' + qs({since: start > 0 ? start.toFixed(3) : 'all', group_by:'model'})).then(function(st){ renderStats(st); return loadSeries(); }).catch(function(){});
 }
 function scheduleStats(){ if (S.statsT) return; var wait = Math.max(250, 1200 - (Date.now() - S.lastStatsAt)); S.statsT = setTimeout(function(){ S.statsT = null; refreshStats(); }, wait); }
@@ -1127,6 +1168,53 @@ function loadXraySum(force){
     .then(function(){ XR.sumBusy = false; });
 }
 
+/* ---------- ways to spend less (llmtap optimize; last 7 days, refreshed at most every 60 s) ---------- */
+var OPT = {at:0, busy:false, data:null};
+function optFix(f){
+  var fix = String(f.fix || ''), m = fix.match(/^(llmtap [^;(]*?)(\s{2,}\(([^)]*)\))?(;\s+(.*))?$/), h = '';
+  if (m){
+    var cmd = m[1].trim();
+    h = '<code title="' + esc(cmd) + '">' + esc(cmd) + '</code><button type="button" data-ocopy="' + esc(cmd) + '">Copy</button>' + (m[3] ? '<span class="note">' + esc(m[3]) + '</span>' : '');
+  } else {
+    var parts = fix.split(/;\s+llmtap xray \S+ shows the worst one/);
+    h = '<span>' + esc(parts[0]) + '</span>';
+  }
+  if (f.example_id) h += '<button type="button" data-oxray="' + esc(f.example_id) + '">Show the worst one</button>';
+  return h;
+}
+function optRow(f, i, trade){
+  return '<div class="orow' + (trade ? ' trade' : '') + '"><span class="n">' + (trade ? '~' : i + 1) + '</span><div>' +
+    '<div class="t">' + esc(f.title) + (trade ? '<span class="tag">check quality first</span>' : '') + '</div>' +
+    '<div class="d" title="' + esc(f.detail) + '">' + esc(f.detail) + '</div><div class="fx">' + optFix(f) + '</div></div>' +
+    '<div class="u"><b>~' + esc(fmtUsd(f.usd)) + '</b><span>~' + esc(fmtUsdShort(f.per_month)) + ' / month</span></div></div>';
+}
+function renderOpt(d){
+  var card = $('#opt');
+  if (!d || !(+d.calls > 0)){ card.style.display = 'none'; return; }
+  card.style.display = '';
+  var free = d.free || [], trade = d.tradeoffs || [];
+  $('#optSub').textContent = (d.capped ? 'most recent ' + fmtInt(d.calls) + ' calls' : 'last 7 days · ' + fmtInt(d.calls) + ' calls') + ' · ' + fmtUsd(d.spent_usd) + ' spent';
+  $('#optTot').innerHTML = free.length ? '<b>~' + esc(fmtUsd(d.free_usd)) + '</b><span>free' + (d.free_pct != null ? ' · ' + esc(Math.round(d.free_pct)) + '% of spend' : '') + ' · ~' + esc(fmtUsdShort(d.free_per_month)) + '/mo</span>' : '';
+  if (!free.length && !trade.length){
+    $('#optBody').innerHTML = '<div class="opt-ok"><i></i>Nothing to fix: no uncached repeated prompts, fixable cache misses, duplicate calls or unused tools.' + (d.auto_cache ? '' : ' Tip: <code>--auto-cache</code> keeps it that way for Anthropic calls.') + '</div>';
+    return;
+  }
+  $('#optBody').innerHTML = '<div class="opt-list">' + free.map(function(f, i){ return optRow(f, i, false); }).join('') +
+    trade.map(function(f, i){ return optRow(f, i, true); }).join('') + '</div>';
+}
+function loadOpt(force){
+  if (OPT.busy) return OPT.busy;
+  if (!force && Date.now() - OPT.at < 60000) return Promise.resolve(OPT.data);
+  OPT.at = Date.now();
+  OPT.busy = api('/api/optimize' + qs({since: (Date.now()/1000 - 7*86400).toFixed(0)})).then(function(d){ OPT.data = d; renderOpt(d); return d; }, function(){ return OPT.data; })
+    .then(function(d){ OPT.busy = false; return d; });
+  return OPT.busy;
+}
+$('#optBody').addEventListener('click', function(e){
+  var c = e.target.closest('[data-ocopy]'); if (c){ copy(c.getAttribute('data-ocopy'), 'Copied command'); return; }
+  var x = e.target.closest('[data-oxray]'); if (x){ S.tab = 'xray'; var bs = $('#tabs').children; for (var i=0;i<bs.length;i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-t') === 'xray'); openDrawer(x.getAttribute('data-oxray')); }
+});
+
 function shq(s){ return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
 function curlFor(ex){
   var parts = ['curl' + (ex.streamed ? ' -N' : ''), (ex.method && ex.method !== 'POST' && ex.method !== 'GET') ? '-X ' + ex.method : null, shq(ORIGIN + (ex.path || '/'))];
@@ -1254,6 +1342,7 @@ var CMDS = [
   {g:'Go', t:'Next error', k:['e'], run:function(){ jump(isErr, 'errors'); }},
   {g:'Go', t:'Next leak or blocked request', k:['l'], run:function(){ jump(isLeak, 'leaks'); }},
   {g:'Go', t:'Stored API keys', run:function(){ openKeys(); }},
+  {g:'Go', t:'Ways to spend less', k:['s'], run:function(){ (OPT.data ? Promise.resolve(OPT.data) : loadOpt(true)).then(function(){ var c = $('#opt'); if (c.style.display === 'none') toast('No calls in the last 7 days to analyse yet'); else c.scrollIntoView({block:'start'}); }); }},
   {g:'Filter', t:'Show errors only', run:function(){ setFilter('#fSource', 'errors'); }},
   {g:'Filter', t:'Show blocked requests', run:function(){ setFilter('#fSource', 'blocked'); }},
   {g:'Filter', t:'Show cache hits', run:function(){ setFilter('#fSource', 'cache'); }},
@@ -1312,6 +1401,7 @@ document.addEventListener('keydown', function(e){
   else if (e.key === 'e'){ e.preventDefault(); jump(isErr, 'errors'); }
   else if (e.key === 'l'){ e.preventDefault(); jump(isLeak, 'leaks'); }
   else if (e.key === 't'){ e.preventDefault(); toggleTheme(); }
+  else if (e.key === 's'){ e.preventDefault(); CMDS.filter(function(c){ return c.t === 'Ways to spend less'; })[0].run(); }
   else if (e.key === '?'){ e.preventDefault(); palOpen(); }
   else if (S.open && /^[1-5]$/.test(e.key)){ setTab(['conv','req','resp','meta','xray'][+e.key - 1]); }
 });

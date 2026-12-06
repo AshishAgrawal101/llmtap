@@ -35,3 +35,34 @@ def test_record_many_inserts_in_one_go(tmp_path: Path) -> None:
 def test_demo_cli_history_flag() -> None:
     a = cli.build_parser().parse_args(["demo", "--history", "5000", "--no-open"])
     assert a.history == 5000
+
+
+def test_agent_sessions_grow_like_real_conversations() -> None:
+    import json
+    from llmtap import optimize, xray
+    h = history(3000, now=time.time())
+    by_session: dict[str, list] = collections.defaultdict(list)
+    for e in h:
+        if e.tags.get("feature") == "coding-agent":
+            by_session[e.tags["session"]].append(e)
+    grown = 0
+    for calls in by_session.values():
+        msgs = [json.loads(e.request_body)["messages"] for e in sorted(calls, key=lambda e: e.ts)]
+        for a, b in zip(msgs, msgs[1:]):
+            assert b[: len(a)] == a                       # append-only, like a real agent loop
+            grown += len(b) > len(a)
+    assert grown > 100
+    s = xray.summary_json([e for e in h if e.source == "upstream"], None)
+    assert s["parts"]["history"]["share"] > 0.25 and s["parts"]["tools"]["share"] > 0.05
+    causes = set((s.get("cache") or {}).get("by_cause") or {})
+    assert {"ttl_expired", "system_changed"} <= causes
+    found = {f["id"] for f in optimize.findings_of(optimize.analyze(_ListStore(h)))}
+    assert {"unused_tools", "cache_expiries", "cache_misses", "duplicates"} <= found
+
+
+class _ListStore:
+    def __init__(self, items: list) -> None:
+        self.items = items
+
+    def iter_light(self, since: float | None = None):
+        return iter(sorted(self.items, key=lambda e: -e.ts))

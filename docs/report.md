@@ -22,6 +22,7 @@ What is in it:
 | Section | What it tells you |
 |---|---|
 | Headline cards | spend, requests, tokens, saved by cache/replay, guard findings |
+| **Ways to spend less** | the `llmtap optimize` list: uncached repeated prompts, fixable cache misses, cache expiries, duplicate calls, tools that are never called (and the MCP servers they come from), and a cheaper model as a trade-off, each with dollars saved and the fix. The headline leads with the total when it's bigger than the duplicate waste |
 | **Waste finder** | identical prompts sent upstream more than once, with the call count, total cost and what `--cache` would have saved. Only upstream duplicates count; the first call of a prompt is never waste. Duplicates are matched with the same key the cache uses (provider + path + canonical body, ignoring `user` / `metadata` / `request_id`) |
 | Cost by model / day / provider / `tag:feature` | where the money goes (day chart is inline SVG) |
 | Latency & reliability | p50 / p95 latency, TTFT p50, error rate, mix of upstream / cache / blocked requests |

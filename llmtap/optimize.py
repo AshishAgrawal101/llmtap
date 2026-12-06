@@ -110,7 +110,8 @@ def cache_misses(exchanges: list[Exchange], overrides: dict | None = None) -> li
             fix += f";  llmtap xray {str(top['id'])[:8]} shows the worst one"
         n = sum(d["count"] for d in causes.values())
         out.append({"id": "cache_misses", "kind": "free", "title": "Fix prompt-cache misses", "usd": cs["fixable_usd"],
-                    "detail": f"{n} miss{'es' if n != 1 else ''}: " + "; ".join(parts), "fix": fix})
+                    "detail": f"{n} miss{'es' if n != 1 else ''}: " + "; ".join(parts), "fix": fix,
+                    "example_id": str(top["id"]) if top.get("id") else None})
     exp = cs.get("expiries") or {}
     if exp.get("lost_usd", 0) > 0:
         out.append({"id": "cache_expiries", "kind": "free", "title": "Stop the cache expiring between calls",
@@ -176,10 +177,24 @@ def unused_tools(exchanges: list[Exchange], overrides: dict | None = None,
     unused.sort(key=lambda t: -float(t.get("usd") or 0))
     names = ", ".join(str(t["name"]) for t in unused[:4]) + (f" and {len(unused) - 4} more" if len(unused) > 4 else "")
     tok = sum(int(t.get("avg_tokens") or 0) for t in unused)
+    # MCP servers none of whose tools were ever called can be switched off as a whole
+    by_server: dict[str, list[str]] = {}
+    for t in summary.get("top_tools") or []:
+        if t.get("server"):
+            by_server.setdefault(str(t["server"]), []).append(str(t.get("name")))
+    idle = sorted(s for s, names_ in by_server.items() if not any(n in called for n in names_))
+    if idle:
+        quoted = (" and ".join(idle) if len(idle) <= 2 else ", ".join(idle[:-1]) + " and " + idle[-1])
+        one = len(idle) == 1
+        fix = (f"turn off the {quoted} MCP server{'' if one else 's'} when you don't need "
+               f"{'it' if one else 'them'}: no tool from {'it' if one else 'them'} was called "
+               f"(Claude Code: claude mcp remove {idle[0]})")
+    else:
+        fix = "remove them from the request, or disable the MCP servers they come from"
     return {"id": "unused_tools", "kind": "free", "title": "Drop tools that are never called", "usd": usd,
             "detail": f"{len(unused)} tool definition{'s' if len(unused) != 1 else ''} (~{tok:,} tokens per request) "
                       f"were sent but never called: {names}",
-            "fix": "remove them from the request, or disable the MCP servers they come from"}
+            "fix": fix, "servers": idle}
 
 
 def _family(model: str | None) -> str:
@@ -222,16 +237,26 @@ def cheaper_model(exchanges: list[Exchange], overrides: dict | None = None) -> d
 # ------------------------------------------------------------------------------------------------ report
 
 def analyze(store: Any, since: float | None = None, overrides: dict | None = None,
-            now: float | None = None) -> dict[str, Any]:
-    """The full optimize report for the period. Never raises."""
+            now: float | None = None, max_requests: int | None = None) -> dict[str, Any]:
+    """The full optimize report for the period. Never raises. ``max_requests`` keeps only the most recent N
+    successful calls (the dashboard caps it so a huge history can't stall a page load)."""
     now = time.time() if now is None else now
+    capped = False
     try:
-        exchanges = sorted((e for e in store.iter_light(since) if _ok(e)), key=lambda e: e.ts)
+        exchanges = []
+        for e in store.iter_light(since):                 # newest first
+            if not _ok(e):
+                continue
+            if max_requests is not None and len(exchanges) >= max_requests:
+                capped = True
+                break
+            exchanges.append(e)
+        exchanges.sort(key=lambda e: e.ts)
     except Exception:
         exchanges = []
     spent = sum(float(e.cost_usd or 0) for e in exchanges)
     first = exchanges[0].ts if exchanges else now
-    days = max((now - (since if since is not None else first)) / DAY, 1.0)
+    days = max((now - (first if since is None or capped else since)) / DAY, 1.0)
     findings: list[dict[str, Any]] = []
     for step in (lambda: [uncached_prefixes(exchanges, overrides)], lambda: cache_misses(exchanges, overrides),
                  lambda: [duplicates(store, since)], lambda: [unused_tools(exchanges, overrides)],
@@ -255,7 +280,7 @@ def analyze(store: Any, since: float | None = None, overrides: dict | None = Non
         f["usd"] = round(f["usd"], 6)
         f["per_month"] = round(f["usd"] * 30 / days, 2)
     free_usd = sum(f["usd"] for f in free)
-    return {"calls": len(exchanges), "spent_usd": round(spent, 6), "days": round(days, 2),
+    return {"calls": len(exchanges), "capped": capped, "spent_usd": round(spent, 6), "days": round(days, 2),
             "free_usd": round(free_usd, 6), "free_pct": round(100 * free_usd / spent, 1) if spent > 0 else None,
             "free_per_month": round(free_usd * 30 / days, 2), "free": free, "tradeoffs": trade}
 

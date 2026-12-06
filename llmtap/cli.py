@@ -652,6 +652,9 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         except Exception:
             spent = float(stats.get("cost_usd", 0) or 0)
         print(term.summary(stats, spent, color=color), file=sys.stderr, flush=True)
+        if not cfg.quiet and int(stats.get("requests", 0) or 0) > 0:
+            for line in _optimize_hint(tap.store, start, cfg.pricing_overrides or None, color):
+                print(line, file=sys.stderr, flush=True)
     except Exception as e:
         _err(f"could not compute summary: {e}")
     finally:
@@ -665,9 +668,13 @@ def cmd_stats(args: argparse.Namespace) -> int:
     from llmtap import term
     store = _open_store(args)
     group = args.by or "model"
+    hint_lines: list[str] = []
     try:
         st = store.stats(since=args.since, group_by=group)
         waste_usd, waste_n = _potential_savings(store, args.since)
+        if not args.json and int(st.get("requests", 0) or 0) > 0:
+            cfg = make_config(args)
+            hint_lines = _optimize_hint(store, args.since, cfg.pricing_overrides or None, _color_out())
     except ValueError as e:
         _err(str(e))
         return 2
@@ -689,6 +696,8 @@ def cmd_stats(args: argparse.Namespace) -> int:
                       empty_hint=hint))
     if int(st.get("requests", 0) or 0) > 0:
         _out(_savings_line(waste_usd, waste_n, color))
+        for line in hint_lines:
+            _out(line)
     groups = st.get("groups") or []
     if groups:
         total_cost = float(st.get("cost_usd", 0) or 0)
@@ -715,6 +724,37 @@ def _potential_savings(store: Any, since: float | None) -> tuple[float, int]:
         return potential_savings(store, since)
     except ImportError:  # pragma: no cover
         return 0.0, 0
+
+
+def _optimize_hint(store: Any, since: float | None, overrides: dict | None, color: bool) -> list[str]:
+    """One or two lines for the end of ``wrap`` / ``stats``: the avoidable spend ``llmtap optimize`` found, its
+    biggest item and fix, and what ``--auto-cache`` did. Empty when there is nothing worth saying."""
+    from llmtap import optimize, term
+    lines: list[str] = []
+    try:
+        r = optimize.analyze(store, since, overrides, max_requests=20000)
+    except Exception:
+        return lines
+    free = r.get("free") or []
+    spent = float(r.get("spent_usd") or 0)
+    if free and r["free_usd"] >= max(0.001, 0.03 * spent):
+        top = free[0]
+        pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
+        lines.append(term.paint("✂ ", "green", color=color) + "avoidable: " +
+                     term.paint("~" + term.fmt_usd(r["free_usd"]), "bold", "green", color=color) + pct +
+                     f" · biggest: {top['title'].lower()}")
+        fix = str(top.get("fix", "")).split("   (")[0].split(";  ")[0]
+        lines.append("  " + term.paint("→ " + fix, "cyan", color=color) +
+                     term.paint("   llmtap optimize shows all of it", "dim", color=color))
+    try:
+        auto = [e for e in store.iter_light(since) if e.tags.get("auto_cache") and e.source == "upstream"]
+    except Exception:
+        auto = []
+    if auto:
+        read = sum(int(e.usage.cache_read_tokens or 0) for e in auto)
+        lines.append(term.paint("⚡ ", "yellow", color=color) + f"auto-cache: breakpoints added to {len(auto):,} "
+                     f"call{'s' if len(auto) != 1 else ''}, {term.fmt_tokens(read)} tokens read from the cache")
+    return lines
 
 
 def _savings_line(usd: float, n: int, color: bool) -> str:

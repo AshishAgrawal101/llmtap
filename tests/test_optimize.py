@@ -145,3 +145,43 @@ def test_auto_cached_calls_are_not_counted_again(tmp_path: Path) -> None:
     for e in exs:
         e.tags["auto_cache"] = "system"                  # llmtap already added the breakpoint on the wire
     assert optimize.uncached_prefixes(exs) is None
+
+
+def test_idle_mcp_servers_are_named() -> None:
+    def tool(n: str) -> dict:
+        return {"name": n, "description": "d" * 4000, "input_schema": {"type": "object"}}
+    tools = [tool("Read"), tool("mcp__github__create_issue"), tool("mcp__github__search_code"),
+             tool("mcp__browser__click"), tool("mcp__jira__get")]
+    hist = [{"role": "user", "content": "hi"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "a", "name": "Read", "input": {}},
+                                              {"type": "tool_use", "id": "b", "name": "mcp__jira__get", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": "ok"}]}]
+    exs = [_anth(1000 + i, {"model": "claude-sonnet-5-5", "tools": tools, "messages": hist}) for i in range(25)]
+    f = optimize.unused_tools(exs)
+    assert f is not None and f["servers"] == ["browser", "github"]
+    assert "browser and github MCP servers" in f["fix"] and "claude mcp remove browser" in f["fix"]
+
+
+def test_max_requests_keeps_the_newest(tmp_path: Path) -> None:
+    now = time.time()
+    s = Store(_store(tmp_path, _uncached(now, n=6)))
+    try:
+        r = optimize.analyze(s, now - 86400, now=now, max_requests=4)
+    finally:
+        s.close()
+    assert r["calls"] == 4 and r["capped"] is True
+
+
+def test_report_and_stats_show_the_savings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from llmtap import report
+    db = _store(tmp_path, _uncached(time.time()))
+    s = Store(db)
+    try:
+        d = report.build_report(s, time.time() - 86400)
+    finally:
+        s.close()
+    html = report.render_html(d)
+    assert "Ways to spend less" in html and "avoidable" in html and "--auto-cache" in html
+    assert cli.main(["stats", "--db", db, "--since", "24h"]) == 0
+    out = capsys.readouterr().out
+    assert "avoidable: ~" in out and "llmtap optimize shows all of it" in out
