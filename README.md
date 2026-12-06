@@ -112,8 +112,8 @@ VCR for LLMs. Record real traffic to a `.jsonl` cassette once, then replay it in
 <tr>
 <td valign="top">
 
-**♻️ Dev response cache**<br>
-Identical requests are served from a local cache, so re-running your script while you iterate on the code around the prompt costs nothing.
+**✂️ Spend less**<br>
+`llmtap optimize` ranks every way your bill can shrink, with the fix. `--auto-cache` turns on prompt caching for you, and the dev cache makes re-runs free.
 
 </td>
 <td valign="top">

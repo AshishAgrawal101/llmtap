@@ -269,3 +269,30 @@ def test_stats_on_empty_db_gives_a_stats_hint_not_the_wrap_one(tmp_path, capsys)
     assert "llmtap serve" in out and "ANTHROPIC_BASE_URL" not in out
     assert _cli.main(["stats", "--db", db, "--since", "1h"]) == 0
     assert "--since all" in capsys.readouterr().out
+
+
+def test_help_is_grouped_with_examples(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--help"]) == 0
+    out = capsys.readouterr().out
+    for title in ("Start", "Spend less", "Keep secrets safe", "Coding agents", "Examples"):
+        assert f"\n{title}\n" in out
+    assert out.index("optimize") < out.index("Look at traffic")
+    every = {"serve", "wrap", "env", "stats", "ls", "show", "tail", "export", "prices", "scan", "clear", "version",
+             "demo", "report", "keys", "xray", "whatif", "optimize", "mcp", "statusline", "canary", "doctor"}
+    assert all(f"  {c} " in out for c in every)
+    assert cli.main(["wrap", "--help"]) == 0
+    assert "--auto-cache" in capsys.readouterr().out               # subcommands keep argparse's own help
+
+
+def test_doctor_reports_avoidable_spend(tmp_path: Path) -> None:
+    from test_optimize import _uncached
+    from llmtap.config import Config
+    p = str(tmp_path / "s.db")
+    s = Store(p)
+    s.record_many(_uncached(time.time()))
+    s.close()
+    c = doctor.check_savings(Config(db_path=p))
+    assert c is not None and c.level == "warn" and "avoidable in the last 7 days" in c.title
+    assert "llmtap optimize" in c.hint
+    assert doctor.check_savings(Config(db_path=str(tmp_path / "none.db"))) is None
+    assert doctor.check_savings(Config(db_path=":memory:")) is None

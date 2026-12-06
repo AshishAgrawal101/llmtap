@@ -115,3 +115,23 @@ def test_proxy_skips_openai_and_managed_requests(tap: Any, mock_upstream: Any) -
                                             {"role": "user", "content": "hi"}]}
     assert _call(t, "/v1/chat/completions", oai, {"Authorization": "Bearer sk-x"})[0] == 200
     assert _markers(mock_upstream.requests[-1]["body"]) == 0
+
+
+def test_old_haiku_ids_use_their_real_minimum() -> None:
+    assert autocache.min_cacheable_tokens("claude-3-5-haiku-20241022") == 2048
+    assert autocache.min_cacheable_tokens("claude-3-haiku-20240307") == 2048
+
+
+def test_absurdly_nested_body_is_forwarded_unchanged() -> None:
+    deep = b'{"model":"claude-sonnet-5-5","messages":' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+    assert autocache.rewrite_body(deep) == (None, [])
+
+
+def test_auto_cache_failure_still_releases_the_budget(tap: Any, mock_upstream: Any, monkeypatch: Any) -> None:
+    t = tap(auto_cache=True, budget_daily_usd=50.0)
+
+    def boom(*a: Any, **k: Any) -> bool:
+        raise RuntimeError("boom")
+    monkeypatch.setattr(autocache, "is_messages_call", boom)
+    _call(t, "/v1/messages", _req(), HDRS)                 # whatever the client gets, nothing stays reserved
+    assert t.budget.in_flight_usd() == 0

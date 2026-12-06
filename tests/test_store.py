@@ -152,6 +152,7 @@ def test_stats_empty(store):
     s = store.stats()
     assert s == {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "saved_usd": 0.0,
                  "avg_latency_ms": 0.0, "errors": 0, "cache_hits": 0, "blocked": 0, "guard_findings": 0, "avg_ttft_ms": None,
+                 "cache_read_tokens": 0, "cache_write_tokens": 0,
                  "groups": []}
     assert store.stats(group_by="model")["groups"] == []
     assert store.stats(group_by="tag:x")["groups"] == []

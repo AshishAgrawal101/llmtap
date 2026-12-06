@@ -43,14 +43,20 @@ def _price(model: str | None, usage: Usage, overrides: dict | None, style: str |
 
 # ------------------------------------------------------------------------------------------------ findings
 
-def uncached_prefixes(exchanges: list[Exchange], overrides: dict | None = None) -> dict[str, Any] | None:
-    """Anthropic calls that re-send the same system prompt + tools with no cache_control at all."""
+def _scan(exchanges: list[Exchange]) -> tuple[set[str], dict[str, dict[str, Any]]]:
+    """One pass over the request bodies (each parsed once, nothing kept): the tool names the model called
+    (history tool_use / tool_calls, and a forced tool_choice), and Anthropic calls that re-send the same
+    system prompt + tools with no cache_control, grouped by that prefix."""
+    called: set[str] = set()
     groups: dict[str, dict[str, Any]] = {}
     for ex in exchanges:
+        req = _json(ex.request_body)
+        if not isinstance(req, dict):
+            continue
+        called |= _called_tools(req)
         if ex.style != "anthropic" or ex.usage.cache_read_tokens or ex.tags.get(autocache.TAG):
             continue
-        req = _json(ex.request_body)
-        if not isinstance(req, dict) or autocache.has_cache_control(req):
+        if autocache.has_cache_control(req):
             continue
         prefix = [req.get("tools") or [], req.get("system") or ""]
         tok = autocache.estimate_tokens(prefix)
@@ -59,6 +65,13 @@ def uncached_prefixes(exchanges: list[Exchange], overrides: dict | None = None) 
         key = hashlib.sha256(json.dumps([ex.model, prefix], sort_keys=True).encode()).hexdigest()
         g = groups.setdefault(key, {"model": ex.model, "style": ex.style, "tokens": tok, "calls": 0})
         g["calls"] += 1
+    return called, groups
+
+
+def uncached_prefixes(exchanges: list[Exchange], overrides: dict | None = None,
+                      scan: tuple[set[str], dict[str, dict[str, Any]]] | None = None) -> dict[str, Any] | None:
+    """Anthropic calls that re-send the same system prompt + tools with no cache_control at all."""
+    groups = (scan or _scan(exchanges))[1]
     usd = 0.0
     calls = 0
     biggest = 0
@@ -151,17 +164,20 @@ def _called_tools(req: dict) -> set[str]:
             fn = tc.get("function") if isinstance(tc, dict) else None
             if isinstance(fn, dict) and fn.get("name"):
                 names.add(str(fn["name"]))
+    # a forced tool (structured extraction) is called in the response, which isn't in any later history
+    tc = req.get("tool_choice")
+    if isinstance(tc, dict):
+        fn = tc.get("function")
+        name = tc.get("name") or (fn.get("name") if isinstance(fn, dict) else None)   # Anthropic / OpenAI shape
+        if isinstance(name, str) and name:
+            names.add(name)
     return names
 
 
-def unused_tools(exchanges: list[Exchange], overrides: dict | None = None,
-                 min_requests: int = 20) -> dict[str, Any] | None:
+def unused_tools(exchanges: list[Exchange], overrides: dict | None = None, min_requests: int = 20,
+                 scan: tuple[set[str], dict[str, dict[str, Any]]] | None = None) -> dict[str, Any] | None:
     """Tools defined on many calls that the model never called in any conversation of the period."""
-    called: set[str] = set()
-    for ex in exchanges:
-        req = _json(ex.request_body)
-        if isinstance(req, dict):
-            called |= _called_tools(req)
+    called = (scan or _scan(exchanges))[0]
     if not called:
         return None          # no tool use seen at all: can't tell unused tools from unrecorded history
     try:
@@ -258,8 +274,10 @@ def analyze(store: Any, since: float | None = None, overrides: dict | None = Non
     first = exchanges[0].ts if exchanges else now
     days = max((now - (first if since is None or capped else since)) / DAY, 1.0)
     findings: list[dict[str, Any]] = []
-    for step in (lambda: [uncached_prefixes(exchanges, overrides)], lambda: cache_misses(exchanges, overrides),
-                 lambda: [duplicates(store, since)], lambda: [unused_tools(exchanges, overrides)],
+    scan = _scan(exchanges)
+    window = first if capped else since          # every finding covers the same calls when the history is capped
+    for step in (lambda: [uncached_prefixes(exchanges, overrides, scan)], lambda: cache_misses(exchanges, overrides),
+                 lambda: [duplicates(store, window)], lambda: [unused_tools(exchanges, overrides, scan=scan)],
                  lambda: [cheaper_model(exchanges, overrides)]):
         try:
             findings += [f for f in step() if f]
@@ -291,8 +309,8 @@ def render_text(r: dict[str, Any], period: str = "", color: bool = False) -> str
     def p(s: str, *styles: str) -> str:
         return term.paint(s, *styles, color=color) if styles else s
 
-    lines = [p(f"llmtap optimize · {period or 'all time'} · {r['calls']:,} calls · {format_usd(r['spent_usd'])} spent",
-               "bold"), ""]
+    scope = f"most recent {r['calls']:,} calls" if r.get("capped") else f"{period or 'all time'} · {r['calls']:,} calls"
+    lines = [p(f"llmtap optimize · {scope} · {format_usd(r['spent_usd'])} spent", "bold"), ""]
     if not r["calls"]:
         lines.append("No successful calls recorded in that period. Run something through llmtap, or widen --since.")
         return chr(10).join(lines)
@@ -305,15 +323,15 @@ def render_text(r: dict[str, Any], period: str = "", color: bool = False) -> str
         lines.append(p(f"Free wins, no quality change: ~{format_usd(r['free_usd'])}{pct}", "bold", "green"))
         for i, f in enumerate(r["free"], 1):
             lines.append(f" {i}. {f['title']:<38} {p('~' + format_usd(f['usd']), 'bold')}")
-            lines.append("    " + p(f["detail"], "dim"))
-            lines.append("    " + p("→ " + f["fix"], "cyan"))
+            lines.append("    " + p(term.clean(f["detail"]), "dim"))
+            lines.append("    " + p("→ " + term.clean(f["fix"]), "cyan"))
         lines.append("")
     if r["tradeoffs"]:
         lines.append(p("Trade-offs, test quality first:", "bold", "yellow"))
         for f in r["tradeoffs"]:
             lines.append(f" - {f['title']:<38} {p('~' + format_usd(f['usd']), 'bold')}")
-            lines.append("    " + p(f["detail"], "dim"))
-            lines.append("    " + p("→ " + f["fix"], "cyan"))
+            lines.append("    " + p(term.clean(f["detail"]), "dim"))
+            lines.append("    " + p("→ " + term.clean(f["fix"]), "cyan"))
         lines.append("")
     if r["free"]:
         lines.append(f"At this rate the free wins are worth ~{format_usd(r['free_per_month'])} a month.")

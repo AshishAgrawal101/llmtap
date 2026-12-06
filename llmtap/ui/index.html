@@ -190,6 +190,9 @@ td.t-time{font-family:var(--mono);font-size:12px;color:var(--muted)}
 .prov.anthropic{background:#d97757} .prov.openai{background:#10a37f} .prov.other{background:var(--dim)}
 .model{font-family:var(--mono);font-size:12.5px;color:var(--text)}
 .chip{display:inline-block;font-family:var(--mono);font-size:10.5px;font-weight:500;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 4px;margin-left:7px;line-height:16px;vertical-align:1px}
+.chip.ac{color:var(--good);border-color:color-mix(in srgb,var(--good) 30%,var(--border));background:var(--good-bg)}
+.cm{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.cm.hit{background:var(--good)} .cm.miss{background:var(--warn)}
 .chip.tag{color:var(--accent-text);border-color:color-mix(in srgb,var(--accent) 30%,var(--border));background:var(--accent-bg)}
 .st{font-family:var(--mono);font-size:12px;font-weight:500;display:inline-block;padding:0 5px;border-radius:4px;line-height:18px}
 .st.ok{color:var(--good)}.st.w{color:var(--warn);background:var(--warn-bg)}.st.e{color:var(--bad);background:var(--bad-bg)}.st.n{color:var(--dim)}
@@ -506,7 +509,7 @@ footer .keys{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
   </section>
 </main>
 <footer>
-  <div class="keys"><span><kbd id="modKey2">Ctrl</kbd> <kbd>K</kbd> commands</span><span><kbd>/</kbd> search</span><span><kbd>j</kbd> <kbd>k</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>e</kbd> next error</span><span><kbd>l</kbd> next leak</span><span><kbd>1</kbd>–<kbd>5</kbd> tabs</span><span><kbd>t</kbd> theme</span><span><kbd>esc</kbd> close</span></div>
+  <div class="keys"><span><kbd id="modKey2">Ctrl</kbd> <kbd>K</kbd> commands</span><span><kbd>/</kbd> search</span><span><kbd>j</kbd> <kbd>k</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>e</kbd> next error</span><span><kbd>l</kbd> next leak</span><span><kbd>s</kbd> savings</span><span><kbd>1</kbd>–<kbd>5</kbd> tabs</span><span><kbd>t</kbd> theme</span><span><kbd>esc</kbd> close</span></div>
   <div id="footR">llmtap · local only — your data never leaves this machine</div>
 </footer>
 
@@ -656,13 +659,14 @@ function renderStats(st){
   $('[data-f]', spendEl).innerHTML = foot;
   var errs = +st.errors || 0;
   setStat('st-req', st.requests, function(v){ return fmtInt(v); }, (errs ? '<b style="color:var(--bad)">'+fmtInt(errs)+'</b> error' + (errs===1?'':'s') : '<b>0</b> errors') + ' · <b>' + fmtInt(st.cache_hits) + '</b> cached');
-  var tin = +st.input_tokens||0, tout = +st.output_tokens||0;
+  var tcr = +st.cache_read_tokens||0, tin = (+st.input_tokens||0) + tcr + (+st.cache_write_tokens||0), tout = +st.output_tokens||0;
   var tokEl = document.getElementById('st-tok'); var tv = $('[data-v]', tokEl);
   var from = tv._pair || [0,0]; tv._pair = [tin, tout]; cancelAnimationFrame(tv._raf); var t0 = performance.now();
   (function step(now){ var p = Math.min(1,(now-t0)/650), e = 1-Math.pow(1-p,3);
     tv.innerHTML = esc(fmtTok(from[0]+(tin-from[0])*e)) + '<span class="sl">/</span>' + esc(fmtTok(from[1]+(tout-from[1])*e));
     if (p<1) tv._raf = requestAnimationFrame(step); })(t0);
-  $('[data-f]', tokEl).innerHTML = '<b>' + fmtTok(tin+tout) + '</b> total' + (st.requests ? ' · ' + fmtTok((tin+tout)/st.requests) + '/req' : '');
+  $('[data-f]', tokEl).innerHTML = '<b>' + fmtTok(tin+tout) + '</b> total' + (st.requests ? ' · ' + fmtTok((tin+tout)/st.requests) + '/req' : '') +
+    (tcr ? ' · <b style="color:var(--good)">' + Math.round(100 * tcr / Math.max(tin, 1)) + '%</b> from cache' : '');
   var ttft = st.avg_ttft_ms == null ? null : +st.avg_ttft_ms;  // server-side: streamed, successful, selected range
   setStat('st-lat', st.avg_latency_ms, function(v){ var s = fmtMs(v); var m = /^([\d.]+)(\D+)$/.exec(s); return m ? esc(m[1]) + '<span class="u">'+esc(m[2])+'</span>' : esc(s); },
     ttft != null ? 'avg TTFT <b>' + fmtMs(ttft) + '</b> (streams)' : 'across all requests');
@@ -778,7 +782,11 @@ function scheduleStats(){ if (S.statsT) return; var wait = Math.max(250, 1200 - 
 function rowHtml(x, flash){
   var u = x.usage || {}, prov = x.provider || 'unknown', findings = (x.guard_findings || []).length, est = u.estimated ? '~' : '';
   var tags = x.tags || {}, tagHtml = '';
-  for (var k in tags){ if (k === 'session') continue; tagHtml += '<span class="chip tag" title="'+esc(k)+'">'+esc(tags[k])+'</span>'; break; }
+  for (var k in tags){ if (k === 'session' || k === 'auto_cache') continue; tagHtml += '<span class="chip tag" title="'+esc(k)+'">'+esc(tags[k])+'</span>'; break; }
+  if (tags.auto_cache) tagHtml += '<span class="chip ac" title="llmtap added prompt-cache breakpoints (' + esc(String(tags.auto_cache).replace('+', ' + ')) + ')">auto-cache</span>';
+  var cr = +u.cache_read_tokens || 0, cw = +u.cache_write_tokens || 0, inAll = (+u.input_tokens || 0) + cr + cw;
+  var cmark = cr > 0 ? '<i class="cm hit" title="' + esc(Math.round(100 * cr / Math.max(inAll, 1))) + '% of the prompt read from the cache"></i>'
+            : cw > 0 ? '<i class="cm miss" title="prompt written to the cache (first call or a cache miss)"></i>' : '';
   var tokTitle = 'in ' + fmtInt(u.input_tokens) + ' · out ' + fmtInt(u.output_tokens) + (u.cache_read_tokens ? ' · cache read ' + fmtInt(u.cache_read_tokens) : '') + (u.cache_write_tokens ? ' · cache write ' + fmtInt(u.cache_write_tokens) : '') + (u.estimated ? ' (estimated)' : '');
   var cost = (+x.saved_usd||0) > 0 && !(+x.cost_usd) ? '<span class="saved" title="'+esc(fmtUsd(x.saved_usd))+' saved — served locally">'+(fmtUsd(x.saved_usd).charAt(0) === '<' ? '' : '−')+esc(fmtUsd(x.saved_usd))+'</span>' : '<span class="cost">'+esc(fmtUsd(x.cost_usd))+'</span>';
   var lat = +x.latency_ms || 0;
@@ -789,7 +797,7 @@ function rowHtml(x, flash){
     '<td>'+badge(x.source)+'</td>' +
     '<td title="'+esc(prov + ' · ' + (x.model||'') + ' · ' + (x.path||''))+'"><span class="prov '+provClass(prov)+'">'+esc(provLetter(prov))+'</span><span class="model">'+esc(x.model || '—')+'</span>'+(x.streamed?'<span class="chip">sse</span>':'')+tagHtml+'</td>' +
     '<td class="t-st">'+statusHtml(x.status)+'</td>' +
-    '<td class="num" title="'+esc(tokTitle)+'"><span class="tok">'+est+esc(fmtTok(u.input_tokens))+'<span class="ar">→</span>'+est+esc(fmtTok(u.output_tokens))+'</span></td>' +
+    '<td class="num" title="'+esc(tokTitle)+'"><span class="tok">'+cmark+est+esc(fmtTok(inAll))+'<span class="ar">→</span>'+est+esc(fmtTok(u.output_tokens))+'</span></td>' +
     '<td class="num">'+cost+'</td>' +
     '<td class="num"><span class="lat'+(lat>8000?' slow':'')+'">'+esc(fmtMs(lat))+'</span></td>' +
     '<td class="num t-ttft"><span class="lat">'+(x.ttft_ms!=null?esc(fmtMs(x.ttft_ms)):'<span class="dim">—</span>')+'</span></td>' +
@@ -1206,7 +1214,7 @@ function loadOpt(force){
   if (OPT.busy) return OPT.busy;
   if (!force && Date.now() - OPT.at < 60000) return Promise.resolve(OPT.data);
   OPT.at = Date.now();
-  OPT.busy = api('/api/optimize' + qs({since: (Date.now()/1000 - 7*86400).toFixed(0)})).then(function(d){ OPT.data = d; renderOpt(d); return d; }, function(){ return OPT.data; })
+  OPT.busy = api('/api/optimize' + qs({since: (Date.now()/1000 - 7*86400).toFixed(0)})).then(function(d){ if (d && d.pending){ setTimeout(function(){ loadOpt(true); }, 2500); return OPT.data; } OPT.data = d; renderOpt(d); return d; }, function(){ return OPT.data; })
     .then(function(d){ OPT.busy = false; return d; });
   return OPT.busy;
 }

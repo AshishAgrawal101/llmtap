@@ -151,7 +151,9 @@ def _line_text(text: str, offset: int) -> str:
 
 _B64_RUN = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 _HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}){20,}(?![0-9A-Fa-f])")
-_URL_RUN = re.compile(r"[A-Za-z0-9._~+\-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9._~+\-]*){3,}")
+# Only starts at the beginning of a run: without the lookbehind a long run with too few escapes is rescanned
+# from every position in it, which is quadratic.
+_URL_RUN = re.compile(r"(?<![A-Za-z0-9._~+\-%])[A-Za-z0-9._~+\-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9._~+\-]*){3,}")
 _HEX_ONLY = re.compile(r"[0-9A-Fa-f]+")
 _MAX_DECODED_RUNS = 2000
 

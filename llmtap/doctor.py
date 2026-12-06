@@ -179,6 +179,36 @@ def check_real_key_refusals(cfg: Any, now: float | None = None) -> Check | None:
                  "or start llmtap with --allow-real-keys if that real key is intended")
 
 
+def check_savings(cfg: Any, now: float | None = None) -> Check | None:
+    """What ``llmtap optimize`` finds in the last 7 days, read-only. None with no recent paid traffic."""
+    if cfg.db_path == ":memory:":
+        return None
+    p = _db_path(cfg)
+    if not p.is_file():
+        return None
+    now = time.time() if now is None else now
+    try:
+        from llmtap import optimize
+        from llmtap.pricing import format_usd
+        from llmtap.store import Store
+        store = Store(str(p))
+        try:
+            r = optimize.analyze(store, now - 7 * 86400, getattr(cfg, "pricing_overrides", None) or None,
+                                 now=now, max_requests=1000)
+        finally:
+            store.close()
+    except Exception:
+        return None
+    if not r["calls"]:
+        return None
+    if not r["free"]:
+        return Check(OK, "No avoidable spend found in the last 7 days", f"{r['calls']:,} calls checked")
+    top = r["free"][0]
+    pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
+    return Check(WARN, f"~{format_usd(r['free_usd'])} avoidable in the last 7 days{pct}",
+                 f"biggest: {top['title'].lower()}", "run `llmtap optimize` for every fix, ranked by dollars")
+
+
 def check_llmtap_env() -> Check:
     names = sorted(k for k in os.environ if k.startswith("LLMTAP_"))
     if not names:
@@ -301,6 +331,9 @@ def run_checks(cfg: Any, config_path: str | None = None, online: bool = False) -
     refusals = check_real_key_refusals(cfg)
     if refusals is not None:
         checks.insert(3, refusals)
+    savings = check_savings(cfg)
+    if savings is not None:
+        checks.append(savings)
     if online:
         checks.extend(check_online(cfg))
     return checks

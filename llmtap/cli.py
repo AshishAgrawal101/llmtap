@@ -11,11 +11,13 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -182,20 +184,72 @@ def _proxy_parent() -> argparse.ArgumentParser:
     return p
 
 
+_HELP_GROUPS: list[tuple[str, list[str]]] = [
+    ("Start", ["wrap", "serve", "demo", "env"]),
+    ("Spend less", ["optimize", "xray", "whatif", "stats", "report"]),
+    ("Look at traffic", ["ls", "show", "tail", "export"]),
+    ("Keep secrets safe", ["keys", "scan", "canary"]),
+    ("Coding agents", ["mcp", "statusline"]),
+    ("Setup", ["doctor", "prices", "clear", "version"]),
+]
+_HELP_EXAMPLES = [
+    ("llmtap demo", "see it with fake traffic, no API keys needed"),
+    ("llmtap wrap -- python agent.py", "record one run and print what it cost"),
+    ("llmtap wrap --auto-cache -- python agent.py", "the same, adding prompt caching where it's missing"),
+    ("llmtap optimize", "where your spend can shrink, with the fix for each"),
+    ("claude mcp add llmtap -- llmtap mcp", "let Claude Code ask llmtap what it spent"),
+]
+
+
+class _TopParser(argparse.ArgumentParser):
+    """The top-level parser: commands grouped by what you want to do, then a few examples."""
+
+    def format_help(self) -> str:
+        from llmtap import term
+        color = term.color_enabled(sys.stdout)
+        sub = next((a for a in self._actions if isinstance(a, argparse._SubParsersAction)), None)
+        helps = {a.dest: a.help or "" for a in (sub._choices_actions if sub else [])}
+        width = max(10, max((len(n) for n in helps), default=10) + 2)
+        cols = min(shutil.get_terminal_size((100, 24)).columns, 110)
+        lines = [term.paint("llmtap", "bold", color=color) + f" {__version__} · " + (self.description or ""), "",
+                 "usage: llmtap <command> [options]      llmtap <command> --help for its options", ""]
+        seen: set[str] = set()
+        groups = list(_HELP_GROUPS)
+        rest = [n for n in helps if n not in {c for _, cs in groups for c in cs}]
+        if rest:
+            groups.append(("More", rest))
+        for title, names in groups:
+            names = [n for n in names if n in helps and n not in seen]
+            if not names:
+                continue
+            lines.append(term.paint(title, "bold", color=color))
+            for n in names:
+                seen.add(n)
+                body = textwrap.wrap(helps[n], max(30, cols - width - 3)) or [""]
+                lines.append(f"  {term.paint(n.ljust(width), 'cyan', color=color)}{body[0]}")
+                lines += [" " * (width + 2) + more for more in body[1:]]
+            lines.append("")
+        lines.append(term.paint("Examples", "bold", color=color))
+        ex_w = max(len(c) for c, _ in _HELP_EXAMPLES) + 3
+        lines += [f"  {c.ljust(ex_w)}{term.paint(d, 'dim', color=color)}" for c, d in _HELP_EXAMPLES]
+        lines += ["", "Docs: https://github.com/AshishAgrawal101/llmtap#readme", ""]
+        return chr(10).join(lines)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the full argparse tree."""
     db = _db_parent()
     px = _proxy_parent()
-    parser = argparse.ArgumentParser(
+    parser = _TopParser(
         prog="llmtap",
-        description="The flight recorder & firewall for LLM apps: record, price, cache, replay, guard and budget every LLM call.",
+        description="see, cut and guard what your LLM apps and coding agents spend",
         epilog="Quick start:  llmtap wrap -- python my_agent.py      |  llmtap serve  then  eval \"$(llmtap env)\"",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-V", "--version", action="version", version=f"llmtap {__version__}")
     parser.add_argument("--db", metavar="PATH", default=S, help=argparse.SUPPRESS)
     parser.add_argument("--config", metavar="FILE", default=S, help=argparse.SUPPRESS)
-    sub = parser.add_subparsers(dest="command", metavar="<command>")
+    sub = parser.add_subparsers(dest="command", metavar="<command>", parser_class=argparse.ArgumentParser)
 
     def add(name: str, help: str, parents: list[argparse.ArgumentParser] | None = None, **kw: Any) -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=help, description=help, parents=parents or [], **kw)
@@ -653,7 +707,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
             spent = float(stats.get("cost_usd", 0) or 0)
         print(term.summary(stats, spent, color=color), file=sys.stderr, flush=True)
         if not cfg.quiet and int(stats.get("requests", 0) or 0) > 0:
-            for line in _optimize_hint(tap.store, start, cfg.pricing_overrides or None, color):
+            for line in _optimize_hint(tap.store, start, cfg.pricing_overrides or None, color, 2000):
                 print(line, file=sys.stderr, flush=True)
     except Exception as e:
         _err(f"could not compute summary: {e}")
@@ -726,13 +780,14 @@ def _potential_savings(store: Any, since: float | None) -> tuple[float, int]:
         return 0.0, 0
 
 
-def _optimize_hint(store: Any, since: float | None, overrides: dict | None, color: bool) -> list[str]:
+def _optimize_hint(store: Any, since: float | None, overrides: dict | None, color: bool,
+                   max_requests: int = 1000) -> list[str]:
     """One or two lines for the end of ``wrap`` / ``stats``: the avoidable spend ``llmtap optimize`` found, its
     biggest item and fix, and what ``--auto-cache`` did. Empty when there is nothing worth saying."""
     from llmtap import optimize, term
     lines: list[str] = []
     try:
-        r = optimize.analyze(store, since, overrides, max_requests=20000)
+        r = optimize.analyze(store, since, overrides, max_requests=max_requests)   # a hint, kept quick
     except Exception:
         return lines
     free = r.get("free") or []
@@ -742,18 +797,17 @@ def _optimize_hint(store: Any, since: float | None, overrides: dict | None, colo
         pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
         lines.append(term.paint("✂ ", "green", color=color) + "avoidable: " +
                      term.paint("~" + term.fmt_usd(r["free_usd"]), "bold", "green", color=color) + pct +
-                     f" · biggest: {top['title'].lower()}")
-        fix = str(top.get("fix", "")).split("   (")[0].split(";  ")[0]
+                     f" · biggest: {term.clean(top['title']).lower()}")
+        fix = term.clean(str(top.get("fix", "")).split("   (")[0].split(";  ")[0])
         lines.append("  " + term.paint("→ " + fix, "cyan", color=color) +
                      term.paint("   llmtap optimize shows all of it", "dim", color=color))
     try:
-        auto = [e for e in store.iter_light(since) if e.tags.get("auto_cache") and e.source == "upstream"]
+        n_auto, read = store.auto_cache_summary(since)
     except Exception:
-        auto = []
-    if auto:
-        read = sum(int(e.usage.cache_read_tokens or 0) for e in auto)
-        lines.append(term.paint("⚡ ", "yellow", color=color) + f"auto-cache: breakpoints added to {len(auto):,} "
-                     f"call{'s' if len(auto) != 1 else ''}, {term.fmt_tokens(read)} tokens read from the cache")
+        n_auto, read = 0, 0
+    if n_auto:
+        lines.append(term.paint("⚡ ", "yellow", color=color) + f"auto-cache: breakpoints added to {n_auto:,} "
+                     f"call{'s' if n_auto != 1 else ''}, {term.fmt_tokens(read)} tokens read from the cache")
     return lines
 
 
@@ -1415,7 +1469,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     cfg = make_config(args)
     store = _open_store(args)
     try:
-        r = optimize.analyze(store, args.since, cfg.pricing_overrides or None)
+        r = optimize.analyze(store, args.since, cfg.pricing_overrides or None, max_requests=20000)
     finally:
         store.close()
     if args.json:

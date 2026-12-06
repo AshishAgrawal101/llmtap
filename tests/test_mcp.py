@@ -110,3 +110,21 @@ def test_real_subprocess_speaks_only_json(db: str) -> None:
     lines = p.stdout.splitlines()
     assert len(lines) == 2 and all(json.loads(line)["jsonrpc"] == "2.0" for line in lines)
     assert "6 requests" in json.loads(lines[1])["result"]["content"][0]["text"]
+
+
+def test_odd_input_never_kills_the_server(db: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    init, odd_name = _rpc(db,
+                          {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                           "params": {"protocolVersion": "1999-01-01"}},
+                          {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": ["spend_summary"]}})
+    assert init["result"]["protocolVersion"] == mcp.PROTOCOL          # unknown version -> the one we speak
+    assert odd_name["error"]["code"] == -32602
+
+    def boom(self: Any, msg: Any) -> Any:
+        raise RuntimeError("bug")
+    monkeypatch.setattr(mcp.Server, "handle", boom)
+    crashed, after = _rpc(db, {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+                          {"jsonrpc": "2.0", "method": "notifications/initialized"},    # no reply, even now
+                          {"jsonrpc": "2.0", "id": 4, "method": "ping"})
+    assert crashed["id"] == 3 and crashed["error"]["code"] == -32603
+    assert after["id"] == 4 and after["error"]["code"] == -32603        # still serving

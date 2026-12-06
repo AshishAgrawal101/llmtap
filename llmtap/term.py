@@ -447,7 +447,8 @@ def summary(stats: dict, session_spent: float, color: bool | None = None, title:
     p = lambda s, *st: paint(s, *st, color=color)  # noqa: E731
     s = stats or {}
     req = int(s.get("requests", 0) or 0)
-    tin = int(s.get("input_tokens", 0) or 0)
+    tcr = int(s.get("cache_read_tokens", 0) or 0)
+    tin = int(s.get("input_tokens", 0) or 0) + tcr + int(s.get("cache_write_tokens", 0) or 0)
     tout = int(s.get("output_tokens", 0) or 0)
     cost = float(s.get("cost_usd", 0) or 0)
     saved = float(s.get("saved_usd", 0) or 0)
@@ -462,7 +463,8 @@ def summary(stats: dict, session_spent: float, color: bool | None = None, title:
 
     lines = [
         kv("Requests", p(fmt_count(req), "bold") + (p(f"  ({hits} from cache/replay)", "cyan") if hits else "")),
-        kv("Tokens", f"{p(fmt_tokens(tin), 'bold')} in → {p(fmt_tokens(tout), 'bold')} out"),
+        kv("Tokens", f"{p(fmt_tokens(tin), 'bold')} in → {p(fmt_tokens(tout), 'bold')} out"
+           + (p(f"  ({round(100 * tcr / tin)}% read from cache)", "green") if tcr and tin else "")),
         kv("Total cost", p(fmt_usd(cost), "bold", "yellow")),
     ]
     if saved > 0:

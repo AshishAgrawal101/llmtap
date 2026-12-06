@@ -16,6 +16,7 @@ from typing import Any, Callable, TextIO
 from llmtap import __version__
 
 PROTOCOL = "2025-06-18"
+SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 SETUP = """Register llmtap as an MCP server so your agent can see its own spend:
 
@@ -141,7 +142,7 @@ class Server:
         since, label = _since(args, "7d")
         store = self._store()
         try:
-            r = optimize.analyze(store, since, self.overrides)
+            r = optimize.analyze(store, since, self.overrides, max_requests=3000)
         finally:
             store.close()
         return optimize.render_text(r, f"last {label}" if since is not None else "all time")
@@ -157,7 +158,7 @@ class Server:
             return None
         if method == "initialize":
             pv = params.get("protocolVersion")
-            return _result(mid, {"protocolVersion": pv if isinstance(pv, str) and pv else PROTOCOL,
+            return _result(mid, {"protocolVersion": pv if pv in SUPPORTED_PROTOCOLS else PROTOCOL,
                                  "capabilities": {"tools": {"listChanged": False}},
                                  "serverInfo": {"name": "llmtap", "version": __version__},
                                  "instructions": "Read-only view of the LLM calls llmtap recorded on this machine."})
@@ -167,7 +168,8 @@ class Server:
             return _result(mid, {"tools": TOOLS})
         if method == "tools/call":
             name = params.get("name")
-            fn: Callable[[dict], str] | None = {t["name"]: getattr(self, t["name"]) for t in TOOLS}.get(name)
+            fn: Callable[[dict], str] | None = (
+                {t["name"]: getattr(self, t["name"]) for t in TOOLS}.get(name) if isinstance(name, str) else None)
             if fn is None:
                 return _error(mid, -32602, f"unknown tool: {name!r}")
             args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
@@ -187,6 +189,16 @@ def _result(mid: Any, result: dict) -> dict:
 
 def _error(mid: Any, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
+
+
+def _safe_handle(server: "Server", msg: Any) -> dict | None:
+    """Whatever a client sends, it gets an answer and the server keeps running."""
+    try:
+        return server.handle(msg)
+    except Exception as e:
+        if isinstance(msg, dict) and "id" not in msg:
+            return None
+        return _error(msg.get("id") if isinstance(msg, dict) else None, -32603, f"internal error: {type(e).__name__}")
 
 
 def serve(db_path: str, overrides: dict | None = None, stdin: TextIO | None = None,
@@ -210,9 +222,9 @@ def serve(db_path: str, overrides: dict | None = None, stdin: TextIO | None = No
             resp: Any = _error(None, -32700, "parse error")
         else:
             if isinstance(msg, list):               # a batch
-                resp = [r for r in (server.handle(m) for m in msg) if r is not None] or None
+                resp = [r for r in (_safe_handle(server, m) for m in msg) if r is not None] or None
             else:
-                resp = server.handle(msg)
+                resp = _safe_handle(server, msg)
         if resp is not None:
             out.write(json.dumps(resp, separators=(",", ":")) + "\n")
             out.flush()

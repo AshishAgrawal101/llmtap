@@ -427,3 +427,31 @@ def test_optimize_endpoint_and_auto_cache_flag(tap: Any) -> None:
 def test_index_has_savings_card(tap: Any) -> None:
     html = call(tap, "/_llmtap/").body.decode()
     assert 'id="opt"' in html and "/api/optimize" in html and "auto-cache" in html
+
+
+def test_since_rejects_non_finite_numbers() -> None:
+    for raw in ("nan", "inf", "-inf", "1e999"):
+        assert dashboard._since({"since": [raw]}, default=123.0) == 123.0
+
+
+def test_optimize_answers_pending_then_the_result(tap: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from llmtap import optimize
+    dashboard._OPT_MEMO.clear()
+    gate = threading.Event()
+    real = optimize.analyze
+
+    def slow(*a: Any, **k: Any) -> Any:
+        gate.wait(5)
+        return real(*a, **k)
+    monkeypatch.setattr(optimize, "analyze", slow)
+    monkeypatch.setattr(dashboard, "OPTIMIZE_WAIT_S", 0.05)
+    assert call(tap, "/_llmtap/api/optimize").json()["pending"] is True
+    assert call(tap, "/_llmtap/api/optimize").json()["pending"] is True     # one scan in flight, not two
+    assert len(dashboard._OPT_RUNNING) == 1
+    gate.set()
+    for _ in range(100):
+        if not dashboard._OPT_RUNNING:
+            break
+        time.sleep(0.02)
+    d = call(tap, "/_llmtap/api/optimize").json()
+    assert "pending" not in d and "calls" in d

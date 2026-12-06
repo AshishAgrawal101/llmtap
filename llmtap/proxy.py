@@ -1008,16 +1008,16 @@ class LLMTap:
                 # client can get its response (and send the next call) before the row is written
                 ex.__dict__["_vault_hold"] = (vault_info.name, vault_reserved)
 
-        # auto-cache: prompt-cache breakpoints for Anthropic requests that set none. Applied to what is forwarded
-        # only: the cache key, the cassette and the stored request stay exactly what the app sent.
-        if (cfg.auto_cache and llm and route.style == "anthropic" and send_body and not is_sigv4(hdrs)
-                and autocache.is_messages_call(method, route.upstream_path)):
-            rewritten, placed = autocache.rewrite_body(send_body, ex.model)
-            if rewritten is not None:
-                send_body = rewritten
-                ex.tags[autocache.TAG] = "+".join(placed)
-
         try:
+            # auto-cache: prompt-cache breakpoints for Anthropic requests that set none. Applied to what is
+            # forwarded only: the cache key, the cassette and the stored request stay exactly what the app sent.
+            # Inside the try so the budget reservation is released whatever happens here.
+            if (cfg.auto_cache and llm and route.style == "anthropic" and send_body and not is_sigv4(hdrs)
+                    and autocache.is_messages_call(method, route.upstream_path)):
+                rewritten, placed = autocache.rewrite_body(send_body, ex.model)
+                if rewritten is not None:
+                    send_body = rewritten
+                    ex.tags[autocache.TAG] = "+".join(placed)
             self._forward(ex, route, method, hdrs, send_body, req, stream_req, key, out, t0)
         finally:
             self.budget.release(reservation)

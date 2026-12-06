@@ -50,3 +50,13 @@ def test_allow_mark_and_placeholders() -> None:
     assert scanfiles.scan_text(f"{blob}  # llmtap:allow", "f.txt") == []
     ph = base64.b64encode(b"ANTHROPIC_API_KEY=llmtap-key-anthropic-0123456789abcdef").decode()
     assert scanfiles.scan_text(ph, "f.txt") == []
+
+
+def test_long_runs_scan_in_linear_time() -> None:
+    import time
+    for text in ("a" * 40_000 + "%41", "Q" * 40_000 + "!", ("ab" * 30 + "%4") * 1_000):
+        t = time.perf_counter()
+        scanfiles.scan_text(text, "f.txt")
+        assert time.perf_counter() - t < 1.0
+    # a run still decodes when the escapes start mid-line
+    assert any(enc == "URL" and t == "ABC" for _, enc, t in scanfiles._decoded_runs("x=%41%42%43&y"))

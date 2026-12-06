@@ -32,7 +32,7 @@ def min_cacheable_tokens(model: str | None) -> int:
     m = (model or "").lower()
     if re.search(r"opus-4-[56]|haiku-4-5", m):
         return 4096
-    if re.search(r"opus-4-7|haiku-3-5|mythos-preview", m):
+    if re.search(r"opus-4-7|haiku-3-5|3-5-haiku|3-haiku|mythos-preview", m):   # incl. claude-3-5-haiku-*
         return 2048
     if re.search(r"sonnet-5(?![-.]5)", m):          # Claude Sonnet 5 (not 5.5)
         return 1024
@@ -124,10 +124,9 @@ def apply(req: Any, model: str | None = None) -> tuple[dict | None, list[str]]:
 def rewrite_body(body: bytes, model: str | None = None) -> tuple[bytes | None, list[str]]:
     """The JSON body with breakpoints added, or (None, []) to forward it unchanged."""
     try:
-        req = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
+        new, placed = apply(json.loads(body), model)
+        if new is None:
+            return None, []
+        return json.dumps(new, ensure_ascii=False).encode("utf-8"), placed
+    except Exception:          # never let an odd body (bad JSON, absurd nesting) fail the call: forward it as sent
         return None, []
-    new, placed = apply(req, model)
-    if new is None:
-        return None, []
-    return json.dumps(new, ensure_ascii=False).encode("utf-8"), placed

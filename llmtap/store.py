@@ -391,6 +391,18 @@ class Store:
         with self._lock:
             return int(self._c().execute("SELECT COUNT(*) FROM exchanges").fetchone()[0])
 
+    def auto_cache_summary(self, since: float | None = None) -> tuple[int, int]:
+        """(upstream calls llmtap added a prompt-cache breakpoint to, cache-read tokens across them), one query."""
+        where, args = " WHERE source = 'upstream'", []
+        if since is not None:
+            where += " AND ts >= ?"
+            args.append(float(since))
+        sql = ("SELECT COUNT(*), COALESCE(SUM(cache_read_tokens),0) FROM exchanges" + where +
+               " AND json_valid(tags) AND EXISTS (SELECT 1 FROM json_each(tags) WHERE key = 'auto_cache')")
+        with self._lock:
+            row = self._c().execute(sql, args).fetchone()
+        return int(row[0] or 0), int(row[1] or 0)
+
     def stats(self, since: float | None = None, group_by: str | None = None) -> dict:
         """Aggregate totals, optionally broken down into groups."""
         where = ""
@@ -409,7 +421,8 @@ class Store:
             "COALESCE(SUM(CASE WHEN json_valid(guard_findings) AND json_type(guard_findings) = 'array' "
             "THEN json_array_length(guard_findings) ELSE 0 END),0), "
             # Time to first token only means something for successful streamed upstream calls.
-            "AVG(CASE WHEN source = 'upstream' AND streamed = 1 AND status < 400 THEN ttft_ms END) "
+            "AVG(CASE WHEN source = 'upstream' AND streamed = 1 AND status < 400 THEN ttft_ms END), "
+            "COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_write_tokens),0) "
             f"FROM exchanges{where}"
         )
         group_sql: str | None = None
@@ -453,6 +466,8 @@ class Store:
             "blocked": int(t[8]),
             "guard_findings": int(t[9]),
             "avg_ttft_ms": None if t[10] is None else float(t[10]),
+            "cache_read_tokens": int(t[11]),
+            "cache_write_tokens": int(t[12]),
             "groups": groups,
         }
 

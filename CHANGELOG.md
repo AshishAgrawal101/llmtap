@@ -31,17 +31,29 @@ llmtap 1.0: it now helps you spend less, not just see what you spent.
   the biggest fix; `llmtap stats` adds the same line. The unused-tools finding names the MCP servers none of
   whose tools were called.
 - **Dashboard**: an `auto-cache` status pill, and header pills that drop whole (least useful first) on narrow
-  windows instead of spilling out of the header.
+  windows instead of spilling out of the header. Each request row shows whether its prompt was read from the
+  cache (green dot) or written to it (amber), and auto-cached requests get an `auto-cache` chip.
+- **`llmtap doctor`** reports the avoidable spend of the last 7 days and the biggest fix.
+- **`llmtap --help`** groups the commands by what you want to do (start, spend less, look at traffic, keep
+  secrets safe, coding agents, setup) and ends with runnable examples.
 - **`llmtap scan` decodes before matching**: key patterns are now found inside base64 (standard and URL-safe),
   hex and URL-encoded text, so a base64'd `.env` pasted into a fixture is caught. Decoded images, hashes and
   other binary noise are ignored.
 
 ### Changed
 
+- **Token counts include the prompt cache**: "tokens in" on the dashboard, in the request table and in the
+  `wrap` / `stats` summary now counts cache reads and writes too, with the share read from the cache. Anthropic
+  reports cached tokens separately, so a 17k-token agent call used to show as a few hundred tokens in.
+  `llmtap stats --json` gains `cache_read_tokens` and `cache_write_tokens`.
 - **`llmtap demo --history` tells a real story**: coding-agent sessions are now actual conversations that grow
   turn by turn (system prompt, tool definitions, tool-use history), with coffee-break cache expiries, one agent
   that stamps the time into its system prompt, and MCP servers whose tools are never used. The X-ray card shows
   a real system / tools / history split instead of "new input 100%", and `optimize` has something to find.
+- **Savings stay quick on big histories**: the dashboard's savings card is worked out in the background (one
+  scan at a time, last result shown meanwhile) over the most recent 1,000 calls; the `stats` / `wrap` / `doctor`
+  hints read at most 1,000-2,000 and the MCP `optimize` tool 3,000. `llmtap optimize` itself reads up to 20,000
+  and says so in its header when it stops early.
 
 ## [0.7.1] - 2026-12-04
 

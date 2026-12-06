@@ -185,3 +185,40 @@ def test_report_and_stats_show_the_savings(tmp_path: Path, capsys: pytest.Captur
     assert cli.main(["stats", "--db", db, "--since", "24h"]) == 0
     out = capsys.readouterr().out
     assert "avoidable: ~" in out and "llmtap optimize shows all of it" in out
+
+
+def test_forced_tool_choice_counts_as_used() -> None:
+    tools = [{"name": n, "description": "d" * 4000, "input_schema": {"type": "object"}} for n in ("read", "submit")]
+    hist = [{"role": "user", "content": "hi"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "read", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}]
+    body = {"model": "claude-sonnet-5-5", "tools": tools, "messages": hist,
+            "tool_choice": {"type": "tool", "name": "submit"}}
+    assert optimize.unused_tools([_anth(1000 + i, body) for i in range(25)]) is None
+
+
+def test_capped_header_and_untrusted_names(tmp_path: Path) -> None:
+    now = time.time()
+    s = Store(_store(tmp_path, _uncached(now, n=6)))
+    try:
+        r = optimize.analyze(s, now - 86400, now=now, max_requests=4)
+    finally:
+        s.close()
+    assert "most recent 4 calls" in optimize.render_text(r, "last 24h")
+    r["free"][0]["detail"] = "tool \x1b]0;pwned\x07 never called"
+    out = optimize.render_text(r, "last 24h")
+    assert "\x1b" not in out and "\x07" not in out
+
+
+def test_auto_cache_summary_is_one_query(tmp_path: Path) -> None:
+    now = time.time()
+    exs = _uncached(now)
+    for e in exs[:4]:
+        e.tags["auto_cache"] = "system"
+        e.usage.cache_read_tokens = 1000
+    s = Store(_store(tmp_path, exs))
+    try:
+        assert s.auto_cache_summary(now - 86400) == (4, 4000)
+        assert s.auto_cache_summary(now + 10) == (0, 0)
+    finally:
+        s.close()
