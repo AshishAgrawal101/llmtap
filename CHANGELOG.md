@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-05
+## [1.0.0] - 2026-12-06
 
 llmtap 1.0: it now helps you spend less, not just see what you spent.
 
