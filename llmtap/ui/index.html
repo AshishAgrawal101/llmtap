@@ -410,7 +410,7 @@ footer .keys{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
 @media (max-width:1280px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:1000px){.charts{grid-template-columns:minmax(0,1fr)} .pills .pill.opt{display:none} .orow{grid-template-columns:22px minmax(0,1fr)} .orow .u{grid-column:2;text-align:left} .orow .u b{display:inline;margin-right:6px} .cmdk{min-width:0} .cmdk .lbl{display:none}}
 @media (max-width:900px){.c-ttft,.t-ttft,.c-st,.t-st{display:none} table{min-width:760px} .metrics{grid-template-columns:repeat(3,minmax(0,1fr))} .pills{display:none}}
-@media (max-width:760px){header{padding:0 14px;gap:8px} main{padding:16px 14px 30px} .stats{grid-template-columns:repeat(2,minmax(0,1fr))} .urlchip,.hsep{display:none} .search{flex-basis:100%;order:5;margin-left:0} .kv{grid-template-columns:120px minmax(0,1fr)} footer{padding:0 14px 20px} footer .keys{display:none}}
+@media (max-width:760px){header{padding:0 14px;gap:8px} main{padding:16px 14px 30px} .stats{grid-template-columns:repeat(2,minmax(0,1fr))} .urlchip,.hsep{display:none} .search{flex-basis:100%;order:5;margin-left:0} .kv{grid-template-columns:120px minmax(0,1fr)} footer{padding:0 14px 20px} footer .keys{display:none} .cmdk{padding:0 8px} .cmdk .kb{display:none} .orow .d{white-space:normal;overflow-wrap:anywhere} .tabs{overflow-x:auto;scrollbar-width:none} .tabs button{white-space:nowrap;flex:none;padding:8px 8px 11px} .wide-only{display:none}}
 </style>
 </head>
 <body>
@@ -521,7 +521,7 @@ footer .keys{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
       <button class="iconbtn" id="closeBtn" title="Close (Esc)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
     <div class="dh-meta" id="dMeta"></div>
     <div class="metrics" id="dMetrics"></div>
-    <div class="tabs" id="tabs"><button data-t="conv" class="on">Conversation</button><button data-t="req">Request JSON</button><button data-t="resp">Response</button><button data-t="meta">Meta</button><button data-t="xray" title="Where the input tokens go, tool bloat and the prompt-cache verdict">X-ray</button></div>
+    <div class="tabs" id="tabs"><button data-t="conv" class="on">Conversation</button><button data-t="req">Request<span class="wide-only"> JSON</span></button><button data-t="resp">Response</button><button data-t="meta">Meta</button><button data-t="xray" title="Where the input tokens go, tool bloat and the prompt-cache verdict">X-ray</button></div>
   </div>
   <div class="db" id="dBody"></div>
 </aside>
@@ -576,6 +576,7 @@ function fmtUsd(x){ x = +x || 0; if (x === 0) return '$0.00'; var a = Math.abs(x
   if (a < 1) return (x<0?'-':'') + '$' + a.toFixed(4);
   if (a < 1000) return (x<0?'-':'') + '$' + a.toFixed(2);
   return (x<0?'-':'') + '$' + a.toLocaleString(undefined,{maximumFractionDigits:0}); }
+function fmtUsdApprox(x){ x = +x || 0; return Math.abs(x) >= 0.1 ? '$' + x.toLocaleString(undefined,{minimumFractionDigits:2, maximumFractionDigits:2}) : fmtUsd(x); }
 function fmtUsdShort(x){ x = +x||0; if (x===0) return '$0'; if (x < 0.0001) return '<$0.0001'; if (x < 0.01) return '$' + x.toFixed(4).replace(/0+$/,''); if (x < 10) return '$' + x.toFixed(2); return '$' + Math.round(x); }
 function fmtTok(n){ n = +n || 0; var a = Math.abs(n);
   if (a < 1000) return String(Math.round(n));
@@ -1194,7 +1195,7 @@ function optRow(f, i, trade){
   return '<div class="orow' + (trade ? ' trade' : '') + '"><span class="n">' + (trade ? '~' : i + 1) + '</span><div>' +
     '<div class="t">' + esc(f.title) + (trade ? '<span class="tag">check quality first</span>' : '') + '</div>' +
     '<div class="d" title="' + esc(f.detail) + '">' + esc(f.detail) + '</div><div class="fx">' + optFix(f) + '</div></div>' +
-    '<div class="u"><b>~' + esc(fmtUsd(f.usd)) + '</b><span>~' + esc(fmtUsdShort(f.per_month)) + ' / month</span></div></div>';
+    '<div class="u"><b>~' + esc(fmtUsdApprox(f.usd)) + '</b><span>~' + esc(fmtUsdShort(f.per_month)) + ' / month</span></div></div>';
 }
 function renderOpt(d){
   var card = $('#opt');
@@ -1202,7 +1203,7 @@ function renderOpt(d){
   card.style.display = '';
   var free = d.free || [], trade = d.tradeoffs || [];
   $('#optSub').textContent = (d.capped ? 'most recent ' + fmtInt(d.calls) + ' calls' : 'last 7 days · ' + fmtInt(d.calls) + ' calls') + ' · ' + fmtUsd(d.spent_usd) + ' spent';
-  $('#optTot').innerHTML = free.length ? '<b>~' + esc(fmtUsd(d.free_usd)) + '</b><span>free' + (d.free_pct != null ? ' · ' + esc(Math.round(d.free_pct)) + '% of spend' : '') + ' · ~' + esc(fmtUsdShort(d.free_per_month)) + '/mo</span>' : '';
+  $('#optTot').innerHTML = free.length ? '<b>~' + esc(fmtUsdApprox(d.free_usd)) + '</b><span>free' + (d.free_pct != null ? ' · ' + esc(Math.round(d.free_pct)) + '% of spend' : '') + ' · ~' + esc(fmtUsdShort(d.free_per_month)) + '/mo</span>' : '';
   if (!free.length && !trade.length){
     $('#optBody').innerHTML = '<div class="opt-ok"><i></i>Nothing to fix: no uncached repeated prompts, fixable cache misses, duplicate calls or unused tools.' + (d.auto_cache ? '' : ' Tip: <code>--auto-cache</code> keeps it that way for Anthropic calls.') + '</div>';
     return;

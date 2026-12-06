@@ -54,6 +54,11 @@ def _usd(x: float | None) -> str:
     return format_usd(float(x or 0.0))
 
 
+def _approx(x: float | None) -> str:
+    from llmtap.optimize import approx_usd
+    return approx_usd(float(x or 0.0))
+
+
 def _tok(n: float | int | None) -> str:
     from llmtap.term import fmt_tokens
     return fmt_tokens(n)
@@ -485,7 +490,7 @@ def build_report(store: Any, since: float | None = None, now: float | None = Non
     from llmtap.guard import KINDS, PII_KINDS
 
     totals = {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0,
-              "cost_usd": 0.0, "saved_usd": 0.0, "errors": 0, "attempts": 0, "cache_hits": 0, "blocked": 0}
+              "cache_write_tokens": 0, "cost_usd": 0.0, "saved_usd": 0.0, "errors": 0, "attempts": 0, "cache_hits": 0, "blocked": 0}
     by_model: dict[str, dict[str, Any]] = {}
     by_provider: dict[str, dict[str, Any]] = {}
     by_day: dict[str, dict[str, Any]] = {}
@@ -515,6 +520,7 @@ def build_report(store: Any, since: float | None = None, now: float | None = Non
         totals["input_tokens"] += int(ex.usage.input_tokens or 0)
         totals["output_tokens"] += int(ex.usage.output_tokens or 0)
         totals["cache_read_tokens"] += int(ex.usage.cache_read_tokens or 0)
+        totals["cache_write_tokens"] += int(ex.usage.cache_write_tokens or 0)
         totals["cost_usd"] += float(ex.cost_usd or 0.0)
         totals["saved_usd"] += float(ex.saved_usd or 0.0)
         first_ts = ex.ts if first_ts is None else min(first_ts, ex.ts)
@@ -629,7 +635,9 @@ def build_report(store: Any, since: float | None = None, now: float | None = Non
         tag_out[tname] = _finish_groups(by_tag[tname])
 
     attempts = totals["attempts"]
-    total_tokens = totals["input_tokens"] + totals["output_tokens"]
+    # Anthropic reports cached prompt tokens apart from input_tokens; they were still sent, so count them.
+    total_tokens = (totals["input_tokens"] + totals["cache_read_tokens"] + totals["cache_write_tokens"]
+                    + totals["output_tokens"])
     spend = totals["cost_usd"]
     waste_pct = (waste["savings_usd"] / spend) if spend > 0 else 0.0
 
@@ -659,6 +667,7 @@ def build_report(store: Any, since: float | None = None, now: float | None = Non
             "output_tokens": totals["output_tokens"],
             "total_tokens": total_tokens,
             "cache_read_tokens": totals["cache_read_tokens"],
+            "cache_write_tokens": totals["cache_write_tokens"],
             "cost_usd": spend,
             "saved_usd": totals["saved_usd"],
             "cache_hits": totals["cache_hits"],
@@ -1065,7 +1074,7 @@ def render_html(data: dict[str, Any]) -> str:
         top = opt_h["free"][0]
         n_wins = len(opt_h["free"])
         add('<section class="hero"><div class="kicker">Ways to spend less</div>'
-            f'<div class="big">{_e(_usd(opt_h["free_usd"]))} avoidable</div>'
+            f'<div class="big">{_e(_approx(opt_h["free_usd"]))} avoidable</div>'
             f'<p>{_e(n_wins)} free fix{"es" if n_wins != 1 else ""} that keep output quality the same'
             + (f' — {_e(round(opt_h["free_pct"]))}% of your spend' if opt_h.get("free_pct") is not None else "")
             + f'. Biggest: {_e(top["title"].lower())} (~{_e(_usd(top["usd"]))}). The full list is below, or run '
@@ -1087,13 +1096,16 @@ def render_html(data: dict[str, Any]) -> str:
 
     # cards
     gcls = "bad" if g["total"] else "good"
+    t_in = int(t["input_tokens"]) + int(t.get("cache_read_tokens") or 0) + int(t.get("cache_write_tokens") or 0)
+    cache_note = (f" · {100 * int(t.get('cache_read_tokens') or 0) / t_in:.0f}% from cache"
+                  if t_in and t.get("cache_read_tokens") else "")
     add('<div class="cards">'
         f'<div class="card"><div class="k">Spend</div><div class="v">{_e(_usd(t["cost_usd"]))}</div>'
         f'<div class="d">{_e(_n(t["upstream_requests"]))} paid requests</div></div>'
         f'<div class="card"><div class="k">Requests</div><div class="v">{_e(_n(t["requests"]))}</div>'
         f'<div class="d">{_e(_pct(t["error_rate"]))} error rate</div></div>'
         f'<div class="card"><div class="k">Tokens</div><div class="v">{_e(_tok(t["total_tokens"]))}</div>'
-        f'<div class="d">{_e(_tok(t["input_tokens"]))} in · {_e(_tok(t["output_tokens"]))} out</div></div>'
+        f'<div class="d">{_e(_tok(t_in))} in · {_e(_tok(t["output_tokens"]))} out{cache_note}</div></div>'
         f'<div class="card good"><div class="k">Saved</div><div class="v">{_e(_usd(t["saved_usd"]))}</div>'
         f'<div class="d">{_e(_n(t["cache_hits"]))} from cache/replay</div></div>'
         f'<div class="card {gcls}"><div class="k">Guard findings</div><div class="v">{_e(_n(g["total"]))}</div>'
@@ -1102,7 +1114,7 @@ def render_html(data: dict[str, Any]) -> str:
     # ways to spend less (llmtap optimize)
     opt = data.get("optimize") or {}
     if opt.get("free") or opt.get("tradeoffs"):
-        free_tag = (f'<span class="tag good">~{_e(_usd(opt["free_usd"]))} free'
+        free_tag = (f'<span class="tag good">~{_e(_approx(opt["free_usd"]))} free'
                     + (f' · {_e(round(opt["free_pct"]))}% of spend' if opt.get("free_pct") is not None else "")
                     + "</span>") if opt.get("free") else ""
         add(f'<section class="panel"><h2>Ways to spend less <span class="n">ranked by dollars · from '
@@ -1112,7 +1124,7 @@ def render_html(data: dict[str, Any]) -> str:
             trade = f.get("kind") == "tradeoff"
             add(f'<tr><td class="p"><b>{_e(f["title"])}</b>{" <span class=n>(check quality first)</span>" if trade else ""}'
                 f'<br><span class="n">{_e(f["detail"])}</span></td><td class="mono">{_e(f["fix"])}</td>'
-                f'<td class="r{"" if trade else " save"}">~{_e(_usd(f["usd"]))}</td>'
+                f'<td class="r{"" if trade else " save"}">~{_e(_approx(f["usd"]))}</td>'
                 f'<td class="r">~{_e(_usd(f.get("per_month", 0)))}</td></tr>')
         add("</tbody></table></div></section>")
 
@@ -1246,11 +1258,11 @@ def render_markdown(data: dict[str, Any]) -> str:
     L.append(f"| Blocked requests | {_n(t['blocked'])} |")
     opt = data.get("optimize") or {}
     if opt.get("free") or opt.get("tradeoffs"):
-        L += ["", f"### Ways to spend less (~{_usd(opt.get('free_usd', 0))} free)", "",
+        L += ["", f"### Ways to spend less (~{_approx(opt.get('free_usd', 0))} free)", "",
               "| What | Fix | Saves |", "|---|---|---:|"]
         for f in list(opt.get("free") or []) + list(opt.get("tradeoffs") or []):
             what = f["title"] + (" (trade-off: check quality first)" if f.get("kind") == "tradeoff" else "")
-            L.append(f"| {_md(what)} | {_md(f['fix'])} | ~{_usd(f['usd'])} |")
+            L.append(f"| {_md(what)} | {_md(f['fix'])} | ~{_approx(f['usd'])} |")
     if data["by_model"]:
         L += ["", "### Cost by model", "", "| Model | Requests | Tokens | Cost |", "|---|---:|---:|---:|"]
         for r in data["by_model"][:8]:

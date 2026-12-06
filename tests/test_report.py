@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -311,3 +312,18 @@ def test_malformed_request_bodies_dont_crash(store: Store) -> None:
 def test_fmt_day_out_of_range_does_not_crash() -> None:
     assert isinstance(report._fmt_day(-1e12), str)
     assert isinstance(report._fmt_day(float("inf")), str)
+
+
+def test_tokens_include_the_prompt_cache(tmp_path: Path) -> None:
+    s = Store(str(tmp_path / "c.db"))
+    try:
+        s.record(Exchange(ts=NOW - 60, provider="anthropic", style="anthropic", path="/v1/messages",
+                          model="claude-sonnet-5-5", request_body="{}", status=200, cost_usd=0.01,
+                          usage=Usage(input_tokens=100, output_tokens=50, cache_read_tokens=800,
+                                      cache_write_tokens=100)))
+        d = report.build_report(s, since=None, now=NOW)
+    finally:
+        s.close()
+    t = d["totals"]
+    assert t["total_tokens"] == 1050 and t["cache_write_tokens"] == 100
+    assert "1k in · 50 out · 80% from cache" in report.render_html(d)

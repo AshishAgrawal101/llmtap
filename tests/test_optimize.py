@@ -222,3 +222,16 @@ def test_auto_cache_summary_is_one_query(tmp_path: Path) -> None:
         assert s.auto_cache_summary(now + 10) == (0, 0)
     finally:
         s.close()
+
+
+def test_estimates_read_in_cents_and_long_details_wrap() -> None:
+    assert optimize.approx_usd(0.798) == "$0.80" and optimize.approx_usd(1234.5) == "$1,234.50"
+    assert optimize.approx_usd(0.0123) == "$0.0123"                         # small amounts keep their precision
+    r = {"calls": 3, "capped": False, "spent_usd": 2.0, "days": 1.0, "free_usd": 0.798, "free_pct": 39.9,
+         "free_per_month": 23.94, "tradeoffs": [],
+         "free": [{"id": "x", "kind": "free", "title": "T", "usd": 0.798, "per_month": 23.94,
+                   "detail": "word " * 60, "fix": "do it"}]}
+    out = optimize.render_text(r, "last 7 days")
+    assert "~$0.80" in out and "$0.7980" not in out
+    assert max(len(line) for line in out.splitlines() if line.startswith("    word")) <= 110
+    assert optimize.scope_label({**r, "capped": True}) == "in the latest 3 calls"

@@ -6,6 +6,7 @@ even when one of them is broken or missing.
 from __future__ import annotations
 
 import argparse
+import errno
 import csv
 import io
 import json
@@ -98,7 +99,13 @@ def _err(msg: str) -> None:
 
 
 def _out(text: str = "") -> None:
-    print(text, flush=True)
+    try:
+        print(text, flush=True)
+    except OSError as e:
+        # The reader went away (`llmtap stats | head`): Windows reports EINVAL where POSIX says EPIPE.
+        if isinstance(e, BrokenPipeError) or e.errno in (errno.EPIPE, errno.EINVAL):
+            raise BrokenPipeError(errno.EPIPE, "stdout closed") from None
+        raise
 
 
 def _color_out() -> bool:
@@ -749,7 +756,8 @@ def cmd_stats(args: argparse.Namespace) -> int:
     _out(term.summary(totals, float(st.get("cost_usd", 0) or 0), color=color, title=f"llmtap stats · {label}",
                       empty_hint=hint))
     if int(st.get("requests", 0) or 0) > 0:
-        _out(_savings_line(waste_usd, waste_n, color))
+        if not hint_lines:                 # the avoidable-spend hint already counts repeated requests
+            _out(_savings_line(waste_usd, waste_n, color))
         for line in hint_lines:
             _out(line)
     groups = st.get("groups") or []
@@ -795,12 +803,18 @@ def _optimize_hint(store: Any, since: float | None, overrides: dict | None, colo
     if free and r["free_usd"] >= max(0.001, 0.03 * spent):
         top = free[0]
         pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
+        where = f" in the latest {r['calls']:,} calls" if r.get("capped") else ""
         lines.append(term.paint("✂ ", "green", color=color) + "avoidable: " +
-                     term.paint("~" + term.fmt_usd(r["free_usd"]), "bold", "green", color=color) + pct +
-                     f" · biggest: {term.clean(top['title']).lower()}")
+                     term.paint("~" + optimize.approx_usd(r["free_usd"]), "bold", "green", color=color) + where +
+                     pct + f" · biggest: {term.clean(top['title']).lower()}")
         fix = term.clean(str(top.get("fix", "")).split("   (")[0].split(";  ")[0])
-        lines.append("  " + term.paint("→ " + fix, "cyan", color=color) +
-                     term.paint("   llmtap optimize shows all of it", "dim", color=color))
+        more = "llmtap optimize shows all of it"
+        cols = min(shutil.get_terminal_size((100, 24)).columns, 110)
+        if len(fix) + len(more) + 7 <= cols:
+            lines.append("  " + term.paint("→ " + fix, "cyan", color=color) + term.paint("   " + more, "dim", color=color))
+        else:
+            lines.append("  " + term.paint("→ " + fix, "cyan", color=color))
+            lines.append("  " + term.paint("  " + more, "dim", color=color))
     try:
         n_auto, read = store.auto_cache_summary(since)
     except Exception:
@@ -1318,12 +1332,14 @@ def cmd_report(args: argparse.Namespace) -> int:
     except OSError as e:
         _err(f"cannot write {out}: {e.strerror or e}")
         return 1
+    from llmtap import optimize
     t, w = data["totals"], data["waste"]
+    avoid = max(float((data.get("optimize") or {}).get("free_usd") or 0), float(w["savings_usd"] or 0))
     color = _color_out()
     path = os.path.abspath(out)
     _out(f"{term.paint('✓', 'bold', 'green', color=color)} wrote {out} "
          + term.paint(f"({fmt}, {t['requests']:,} requests, {term.fmt_usd(t['cost_usd'])} spend", "dim", color=color)
-         + (term.paint(f", {term.fmt_usd(w['savings_usd'])} avoidable waste", "yellow", color=color) if w["savings_usd"] > 0 else "")
+         + (term.paint(f", ~{optimize.approx_usd(avoid)} avoidable", "yellow", color=color) if avoid > 0 else "")
          + term.paint(")", "dim", color=color))
     if fmt == "html":
         # as_uri() gives file:///C:/... on Windows and percent-encodes spaces; "file://" + path did neither.
@@ -1673,10 +1689,14 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except BrokenPipeError:
+        # Point stdout at devnull so the flush at exit doesn't fail a second time (the Python docs' recipe).
         try:
-            sys.stdout = open(os.devnull, "w")
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         except Exception:
-            pass
+            try:
+                sys.stdout = open(os.devnull, "w")
+            except Exception:
+                pass
         return 0
     except (ImportError, ModuleNotFoundError) as e:
         _err(f"`{args.command}` is unavailable: {e}")

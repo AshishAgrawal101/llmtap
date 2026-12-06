@@ -189,7 +189,6 @@ def check_savings(cfg: Any, now: float | None = None) -> Check | None:
     now = time.time() if now is None else now
     try:
         from llmtap import optimize
-        from llmtap.pricing import format_usd
         from llmtap.store import Store
         store = Store(str(p))
         try:
@@ -205,7 +204,8 @@ def check_savings(cfg: Any, now: float | None = None) -> Check | None:
         return Check(OK, "No avoidable spend found in the last 7 days", f"{r['calls']:,} calls checked")
     top = r["free"][0]
     pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
-    return Check(WARN, f"~{format_usd(r['free_usd'])} avoidable in the last 7 days{pct}",
+    return Check(WARN, f"~{optimize.approx_usd(r['free_usd'])} avoidable "
+                       f"{optimize.scope_label(r, 'last 7 days')}{pct}",
                  f"biggest: {top['title'].lower()}", "run `llmtap optimize` for every fix, ranked by dollars")
 
 

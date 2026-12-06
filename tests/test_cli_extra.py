@@ -6,6 +6,7 @@ import os
 import socket
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -52,7 +53,7 @@ def test_report_default_writes_html(db: str, tmp_path: Path, capsys: pytest.Capt
     assert cli.main(["report", "--db", db]) == 0
     out = capsys.readouterr().out
     f = tmp_path / "llmtap-report.html"
-    assert f.is_file() and "llmtap-report.html" in out and "$0.7500 avoidable waste" in out
+    assert f.is_file() and "llmtap-report.html" in out and "~$0.75 avoidable" in out
     h = f.read_text()
     assert "<script" not in h.lower() and "&lt;script&gt;" in h
     assert "$9.00" not in h                       # default --since 7d excludes the old row
@@ -103,7 +104,8 @@ def test_report_bad_since(db: str) -> None:
 def test_stats_savings_line(db: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["stats", "--db", db, "--since", "7d"]) == 0
     out = capsys.readouterr().out
-    assert "Potential savings from caching: $0.7500 (3 duplicate requests)" in out
+    # the avoidable-spend hint covers the repeats, so the older one-line duplicate total is not printed again
+    assert "avoidable: ~$0.75" in out and "Potential savings from caching" not in out
     assert "MODEL" in out                      # existing table still there
     assert cli.main(["stats", "--db", db, "--since", "7d", "--json"]) == 0
     d = json.loads(capsys.readouterr().out)
@@ -296,3 +298,13 @@ def test_doctor_reports_avoidable_spend(tmp_path: Path) -> None:
     assert "llmtap optimize" in c.hint
     assert doctor.check_savings(Config(db_path=str(tmp_path / "none.db"))) is None
     assert doctor.check_savings(Config(db_path=":memory:")) is None
+
+
+def test_closed_pipe_exits_quietly(db: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import errno
+
+    def closed(*a: Any, **k: Any) -> None:
+        raise OSError(errno.EINVAL, "Invalid argument")          # what Windows raises for `llmtap stats | head`
+    monkeypatch.setattr("builtins.print", closed)
+    monkeypatch.setattr(cli.os, "dup2", lambda *a: None)
+    assert cli.main(["stats", "--db", db, "--since", "7d"]) == 0

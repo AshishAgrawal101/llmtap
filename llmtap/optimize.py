@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import textwrap
 import time
 from typing import Any, Iterable
 
@@ -41,6 +43,19 @@ def _price(model: str | None, usage: Usage, overrides: dict | None, style: str |
         return 0.0
 
 
+def approx_usd(x: float) -> str:
+    """Estimates read better in cents: '$0.80', not '$0.7980'. Tiny amounts keep format_usd's precision."""
+    x = float(x or 0.0)
+    return f"${x:,.2f}" if abs(x) >= 0.1 else format_usd(x)
+
+
+def scope_label(r: dict[str, Any], period: str = "") -> str:
+    """'in the last 7 days', or 'in the latest 1,000 calls' when the scan stopped early."""
+    if r.get("capped"):
+        return f"in the latest {int(r.get('calls') or 0):,} calls"
+    return f"in the {period}" if period else "in all recorded calls"
+
+
 # ------------------------------------------------------------------------------------------------ findings
 
 def _scan(exchanges: list[Exchange]) -> tuple[set[str], dict[str, dict[str, Any]]]:
@@ -56,7 +71,7 @@ def _scan(exchanges: list[Exchange]) -> tuple[set[str], dict[str, dict[str, Any]
         called |= _called_tools(req)
         if ex.style != "anthropic" or ex.usage.cache_read_tokens or ex.tags.get(autocache.TAG):
             continue
-        if autocache.has_cache_control(req):
+        if "cache_control" in ex.request_body and autocache.has_cache_control(req):   # skip the walk if absent
             continue
         prefix = [req.get("tools") or [], req.get("system") or ""]
         tok = autocache.estimate_tokens(prefix)
@@ -311,6 +326,11 @@ def render_text(r: dict[str, Any], period: str = "", color: bool = False) -> str
 
     scope = f"most recent {r['calls']:,} calls" if r.get("capped") else f"{period or 'all time'} · {r['calls']:,} calls"
     lines = [p(f"llmtap optimize · {scope} · {format_usd(r['spent_usd'])} spent", "bold"), ""]
+    width = max(min(shutil.get_terminal_size((100, 24)).columns, 110) - 4, 40)
+
+    def detail(text: str) -> list[str]:
+        return ["    " + p(line, "dim") for line in textwrap.wrap(term.clean(text), width) or [""]]
+
     if not r["calls"]:
         lines.append("No successful calls recorded in that period. Run something through llmtap, or widen --since.")
         return chr(10).join(lines)
@@ -320,21 +340,21 @@ def render_text(r: dict[str, Any], period: str = "", color: bool = False) -> str
         return chr(10).join(lines)
     if r["free"]:
         pct = f" ({r['free_pct']:.0f}% of spend)" if r.get("free_pct") is not None else ""
-        lines.append(p(f"Free wins, no quality change: ~{format_usd(r['free_usd'])}{pct}", "bold", "green"))
+        lines.append(p(f"Free wins, no quality change: ~{approx_usd(r['free_usd'])}{pct}", "bold", "green"))
         for i, f in enumerate(r["free"], 1):
-            lines.append(f" {i}. {f['title']:<38} {p('~' + format_usd(f['usd']), 'bold')}")
-            lines.append("    " + p(term.clean(f["detail"]), "dim"))
+            lines.append(f" {i}. {f['title']:<38} {p('~' + approx_usd(f['usd']), 'bold')}")
+            lines.extend(detail(f["detail"]))
             lines.append("    " + p("→ " + term.clean(f["fix"]), "cyan"))
         lines.append("")
     if r["tradeoffs"]:
         lines.append(p("Trade-offs, test quality first:", "bold", "yellow"))
         for f in r["tradeoffs"]:
-            lines.append(f" - {f['title']:<38} {p('~' + format_usd(f['usd']), 'bold')}")
-            lines.append("    " + p(term.clean(f["detail"]), "dim"))
+            lines.append(f" - {f['title']:<38} {p('~' + approx_usd(f['usd']), 'bold')}")
+            lines.extend(detail(f["detail"]))
             lines.append("    " + p("→ " + term.clean(f["fix"]), "cyan"))
         lines.append("")
     if r["free"]:
-        lines.append(f"At this rate the free wins are worth ~{format_usd(r['free_per_month'])} a month.")
+        lines.append(f"At this rate the free wins are worth ~{approx_usd(r['free_per_month'])} a month.")
     return chr(10).join(lines)
 
 

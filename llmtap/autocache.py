@@ -76,9 +76,10 @@ def _mark_last(blocks: list[Any]) -> bool:
     return False
 
 
-def apply(req: Any, model: str | None = None) -> tuple[dict | None, list[str]]:
-    """(rewritten request, where breakpoints went) or (None, []) when the request should be left alone."""
-    if not isinstance(req, dict) or has_cache_control(req):
+def apply(req: Any, model: str | None = None, *, maybe_managed: bool = True) -> tuple[dict | None, list[str]]:
+    """(rewritten request, where breakpoints went) or (None, []) when the request should be left alone.
+    ``maybe_managed=False`` says the raw body never mentions cache_control, which skips walking all of it."""
+    if not isinstance(req, dict) or (maybe_managed and has_cache_control(req)):
         return None, []
     msgs = req.get("messages")
     if not isinstance(msgs, list) or not msgs:
@@ -124,7 +125,7 @@ def apply(req: Any, model: str | None = None) -> tuple[dict | None, list[str]]:
 def rewrite_body(body: bytes, model: str | None = None) -> tuple[bytes | None, list[str]]:
     """The JSON body with breakpoints added, or (None, []) to forward it unchanged."""
     try:
-        new, placed = apply(json.loads(body), model)
+        new, placed = apply(json.loads(body), model, maybe_managed=b"cache_control" in body)
         if new is None:
             return None, []
         return json.dumps(new, ensure_ascii=False).encode("utf-8"), placed

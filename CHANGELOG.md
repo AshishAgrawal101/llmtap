@@ -54,6 +54,18 @@ llmtap 1.0: it now helps you spend less, not just see what you spent.
   scan at a time, last result shown meanwhile) over the most recent 1,000 calls; the `stats` / `wrap` / `doctor`
   hints read at most 1,000-2,000 and the MCP `optimize` tool 3,000. `llmtap optimize` itself reads up to 20,000
   and says so in its header when it stops early.
+- **Savings read the same everywhere**: `stats`, `doctor`, `report` and the dashboard show estimates in cents
+  (`~$0.80`, not `$0.7980`) and say "in the latest N calls" when they looked at less than the whole period.
+  `stats` no longer prints a second, smaller duplicate-request total next to the avoidable-spend line, and the
+  line `report` prints after writing counts every fix, not only repeated requests. The report's token card
+  includes the prompt cache, like the dashboard and `stats`. Long `optimize` details wrap to the terminal.
+- **Dashboard on phones**: the header buttons no longer overlap, savings details wrap instead of being cut off,
+  and all five tabs of a request fit on one line.
+
+### Fixed
+
+- `llmtap stats | head` (or any command piped into something that stops reading) on Windows exited with a
+  traceback; it now exits quietly, as it already did on macOS and Linux.
 
 ## [0.7.1] - 2026-12-04
 
