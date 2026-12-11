@@ -196,7 +196,7 @@ _HELP_GROUPS: list[tuple[str, list[str]]] = [
     ("Spend less", ["optimize", "xray", "whatif", "stats", "report"]),
     ("Look at traffic", ["ls", "show", "tail", "export"]),
     ("Keep secrets safe", ["keys", "scan", "canary"]),
-    ("Coding agents", ["mcp", "statusline"]),
+    ("Coding agents", ["import", "mcp", "statusline"]),
     ("Setup", ["doctor", "prices", "clear", "version"]),
 ]
 _HELP_EXAMPLES = [
@@ -387,6 +387,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("models", nargs="*", metavar="MODEL", help="models to compare (default: a sensible set)")
     sp.add_argument("--since", type=_since_arg, default="today", metavar="WHEN",
                     help="30m, 24h, 7d, today, 2026-01-31 or all (default today)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = add("import", "read Claude Code's own session logs into llmtap (works with a Pro/Max login)", [db])
+    sp.add_argument("paths", nargs="*", metavar="[claude-code] PATH",
+                    help="log files or folders (default ~/.claude/projects and $CLAUDE_CONFIG_DIR/projects); "
+                         "a leading `claude-code` names the source, the only one for now")
+    sp.add_argument("--since", type=_since_arg, default="all", metavar="WHEN",
+                    help="30m, 24h, 7d, today, 2026-01-31 or all (default all)")
+    sp.add_argument("--dry-run", action="store_true", help="show what would be imported; write nothing")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = add("optimize", "where your LLM spend can shrink, ranked by dollars, each with the exact fix", [db])
@@ -835,6 +844,15 @@ def fmt_int(n: Any) -> str:
     return f"{int(n or 0):,}"
 
 
+def _is_imported(ex: Any) -> bool:
+    """True for a call read from an agent's own logs by ``llmtap import`` (it never went through the proxy)."""
+    return bool((getattr(ex, "tags", None) or {}).get("import"))
+
+
+def _badge_source(ex: Any) -> str:
+    return "import" if _is_imported(ex) and ex.source == "upstream" else ex.source
+
+
 def cmd_ls(args: argparse.Namespace) -> int:
     from llmtap import term
     store = _open_store(args)
@@ -862,12 +880,12 @@ def cmd_ls(args: argparse.Namespace) -> int:
         rows.append([
             term.paint(ex.id[:8], "gray", color=color),
             _when(ex.ts),
-            term.source_badge(ex.source, color=color).strip(),
+            term.source_badge(_badge_source(ex), color=color).strip(),
             term.clean(f"{ex.provider}/{ex.model or '-'}"),
             term.paint(st, term.status_color(ex.status), color=color),
             f"{term.fmt_tokens(tin)}→{term.fmt_tokens(u.output_tokens)}",
             term.fmt_usd(ex.cost_usd),
-            term.fmt_ms(ex.latency_ms),
+            "-" if _is_imported(ex) else term.fmt_ms(ex.latency_ms),
             term.truncate(_one_line(_last_user(ex.request_body)), 40),
         ])
     _out(term.table(rows, ["ID", "TIME", "SRC", "MODEL", "ST", "TOKENS", "COST", "LATENCY", "PROMPT"],
@@ -902,7 +920,8 @@ def cmd_show(args: argparse.Namespace) -> int:
         ("route", c(f"{ex.method} {ex.path}  ({ex.provider}, {ex.style} style)")),
         ("model", c(ex.model or "-")),
         ("status", p(str(ex.status), "bold", term.status_color(ex.status))),
-        ("source", term.source_badge(ex.source, color=color).strip()),
+        ("source", term.source_badge(_badge_source(ex), color=color).strip()
+                   + (f"  (imported from {ex.tags.get('import')} logs)" if _is_imported(ex) else "")),
         ("tokens", f"{fmt_int(u.input_tokens)} in · {fmt_int(u.output_tokens)} out"
                    + (f" · {fmt_int(u.cache_read_tokens)} cache-read" if u.cache_read_tokens else "")
                    + (f" · {fmt_int(u.cache_write_tokens)} cache-write" if u.cache_write_tokens else "")
@@ -1439,12 +1458,19 @@ def cmd_xray(args: argparse.Namespace) -> int:
             else:
                 _out(xray.render_xray_text(ex, color=_color_out(), prev=prev, overrides=overrides, top=args.top))
             return 0
-        exchanges = [e for e in store.iter_light(args.since) if e.source == "upstream" and e.request_body]
+        light = [e for e in store.iter_light(args.since) if e.source == "upstream"]
+        exchanges = [e for e in light if e.request_body]
+        imported = sum(1 for e in light if not e.request_body and _is_imported(e))
     finally:
         store.close()
     exchanges.sort(key=lambda e: e.ts)
     if not exchanges:
-        _out("no calls to analyse in that period. Run something through llmtap first, or widen --since.")
+        if imported:
+            _out(f"{imported:,} imported call(s) in that period, but agent logs don't keep request bodies, so xray "
+                 "can't take them apart. `llmtap import --dry-run` lists their cache rebuilds; record with "
+                 "`llmtap wrap` for the full x-ray.")
+        else:
+            _out("no calls to analyse in that period. Run something through llmtap first, or widen --since.")
         return 0
     if args.json:
         _out(json.dumps(xray.summary_json(exchanges, overrides, top=args.top), indent=2, default=str))
@@ -1478,6 +1504,61 @@ def cmd_whatif(args: argparse.Namespace) -> int:
 
 def _period(since: float | None) -> str:
     return "since " + time.strftime("%Y-%m-%d %H:%M", time.localtime(since)) if since else "all time"
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    from llmtap import importer, term
+    cfg = make_config(args)
+    overrides = cfg.pricing_overrides or None
+    paths = list(args.paths or [])
+    if paths and paths[0] == importer.SOURCE_CLAUDE_CODE and not os.path.exists(paths[0]):
+        paths = paths[1:]
+    store = _open_store(args)
+    try:
+        res = importer.import_claude_code(store, paths or None, since=args.since, overrides=overrides,
+                                          dry_run=args.dry_run)
+    finally:
+        store.close()
+    if args.json:
+        _out(json.dumps(dict(res.to_json(), dry_run=bool(args.dry_run)), indent=2))
+        return 0
+    color = _color_out()
+    if not res.files:
+        where = ", ".join(str(p) for p in (paths or importer.claude_code_dirs()))
+        _out(f"no Claude Code session logs found in {where}. Pass the folder: llmtap import claude-code PATH")
+        return 0
+    if not res.exchanges:
+        extra = f" ({res.skipped_proxied} were already recorded by the proxy)" if res.skipped_proxied else ""
+        _out(f"read {res.files} log file(s) but found no API calls to import{extra}.")
+        return 0
+    verb = "would import" if args.dry_run else "imported"
+    fresh = f"{res.new:,} new" if res.new != len(res.exchanges) else "all new"
+    _out(term.paint(f"{verb} {len(res.exchanges):,} calls from {res.sessions:,} Claude Code session(s)", "bold", color=color)
+         + f"  ({fresh}; {res.files} log file(s))")
+    _out(f"API list-price value: {term.paint(term.fmt_usd(res.cost_usd), 'bold', color=color)}"
+         + term.paint("  (on a Pro/Max login this isn't billed per call; it's what the same usage costs on the API)",
+                      "dim", color=color))
+    rows = [[m, f"{n:,}", term.fmt_usd(c)] for m, n, c in res.by_model()]
+    _out(term.table(rows, ["model", "calls", "value"], align=["<", ">", ">"], color=color))
+    if res.rebuilds:
+        total = sum(r.extra_usd for r in res.rebuilds)
+        _out()
+        _out(term.paint(f"cache rebuilds: {len(res.rebuilds):,}", "bold", color=color)
+             + f", {term.fmt_usd(total)} above what reading the cache would have cost")
+        for cause, n, usd in res.rebuild_causes():
+            _out(f"  {n:>5,}  {term.fmt_usd(usd):>9}  {cause}")
+        if any(r.cause == importer.CAUSE_PREFIX for r in res.rebuilds):
+            _out(term.paint("  The logs don't keep request bodies, so llmtap can't say what changed in the prefix. "
+                            "Run with `llmtap wrap -- claude` (API key) and `llmtap xray` for the exact diff.",
+                            "dim", color=color))
+    if res.skipped_proxied:
+        _out(f"skipped {res.skipped_proxied:,} call(s) the proxy had already recorded")
+    if res.bad_lines:
+        _out(term.paint(f"skipped {res.bad_lines:,} line(s) that weren't JSON", "dim", color=color))
+    if not args.dry_run:
+        _out()
+        _out(term.paint("next: llmtap stats --by tag:session   llmtap report   llmtap ls", "dim", color=color))
+    return 0
 
 
 def cmd_optimize(args: argparse.Namespace) -> int:
@@ -1635,7 +1716,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 EXTRA_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "report": cmd_report, "doctor": cmd_doctor, "keys": cmd_keys, "canary": cmd_canary,
     "statusline": cmd_statusline, "xray": cmd_xray, "whatif": cmd_whatif, "optimize": cmd_optimize,
-    "mcp": cmd_mcp,
+    "mcp": cmd_mcp, "import": cmd_import,
 }
 
 

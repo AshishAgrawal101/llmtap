@@ -426,6 +426,10 @@ It uses the token counts each call actually reported, so no calls are made.
 
 Setup for Claude Code, Codex, Aider and other agents: **[docs/agents.md](docs/agents.md)**.
 
+On a Claude Pro/Max login, or for runs you didn't wrap, `llmtap import` reads Claude Code's own session logs instead:
+each call priced at API list price, plus the cache rebuilds and what caused them. The logs don't keep request bodies,
+so `xray`'s exact prompt diff still needs `wrap`.
+
 In Claude Code, `llmtap statusline` shows today's spend, cache hit rate and the last request's size in the status
 bar: run `llmtap statusline --setup` for the settings snippet.
 
@@ -669,6 +673,7 @@ Every field, env var and flag: **[docs/configuration.md](docs/configuration.md)*
 | `llmtap xray [id] [--since today] [--json]` | Context split, tool/MCP bloat and prompt-cache misses with their causes |
 | `llmtap whatif [MODEL…] [--since today]` | What your recorded calls would have cost on other models, and with a working prompt cache |
 | `llmtap optimize [--since 7d] [--json]` | Ranked ways to cut spend (caching, cache misses, duplicates, unused tools, cheaper model) with the fix for each |
+| `llmtap import [claude-code] [PATH…] [--since all] [--dry-run]` | Read Claude Code's session logs into llmtap (works on a Pro/Max login) |
 | `llmtap mcp [--setup]` | Read-only MCP server over stdio: `claude mcp add llmtap -- llmtap mcp` |
 | `llmtap statusline [--setup]` | One line of today's spend for Claude Code's status bar |
 | `llmtap clear [--yes]` | Delete recorded history |

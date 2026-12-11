@@ -351,6 +351,7 @@ _SOURCE_STYLE: dict[str, tuple[str, tuple[str, ...]]] = {
     "budget": ("BUDGET", ("bold", "yellow")),
     "loop": ("LOOP", ("bold", "magenta")),
     "error": ("ERROR", ("bold", "red")),
+    "import": ("LOG", ("bold", "white")),   # read from an agent's own logs by `llmtap import`
 }
 
 

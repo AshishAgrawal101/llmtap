@@ -472,13 +472,38 @@ class Store:
         }
 
     def spent_since(self, since: float) -> float:
-        """Sum of cost_usd for upstream (actually paid) calls since `since`."""
+        """Sum of cost_usd for upstream (actually paid) calls since `since`.
+
+        Calls imported from an agent's own logs (``llmtap import``) don't count: they didn't go through
+        the proxy, so a budget that guards the proxy shouldn't be spent by them."""
         with self._lock:
             row = self._c().execute(
-                "SELECT COALESCE(SUM(cost_usd),0) FROM exchanges WHERE source = 'upstream' AND ts >= ?",
+                "SELECT COALESCE(SUM(cost_usd),0) FROM exchanges WHERE source = 'upstream' AND ts >= ? "
+                "AND NOT (json_valid(tags) AND json_extract(tags, '$.import') IS NOT NULL)",
                 (float(since),),
             ).fetchone()
         return float(row[0])
+
+    def existing_ids(self, ids: "list[str]") -> set[str]:
+        """The subset of ``ids`` already stored."""
+        found: set[str] = set()
+        with self._lock:
+            c = self._c()
+            for i in range(0, len(ids), 500):
+                chunk = ids[i:i + 500]
+                q = ",".join("?" for _ in chunk)
+                found.update(r[0] for r in c.execute(f"SELECT id FROM exchanges WHERE id IN ({q})", chunk))
+        return found
+
+    def anthropic_response_bodies(self, start: float, end: float) -> list[str]:
+        """Response bodies of proxied Anthropic calls between ``start`` and ``end`` (for import dedup)."""
+        with self._lock:
+            rows = self._c().execute(
+                "SELECT response_body FROM exchanges WHERE provider = 'anthropic' AND ts >= ? AND ts <= ? "
+                "AND response_body != '' AND NOT (json_valid(tags) AND json_extract(tags, '$.import') IS NOT NULL)",
+                (float(start), float(end)),
+            ).fetchall()
+        return [str(r[0]) for r in rows]
 
     def spent_by_tag(self, tag: str, value: str, since: float) -> float:
         """Like :meth:`spent_since`, for calls whose tag ``tag`` equals ``value`` (e.g. one stored API key)."""
