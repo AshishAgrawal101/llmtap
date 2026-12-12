@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **`llmtap import`**: reads Claude Code's own session logs (`~/.claude/projects`, or `$CLAUDE_CONFIG_DIR`) into
+  llmtap, so `stats`, `report`, `ls`, `whatif` and the dashboard cover runs that never went through the proxy,
+  including a Claude Pro/Max login. Each call is priced at API list price from the usage the log recorded. It also
+  lists cache rebuilds with the cause the logs can show (idle gap past the TTL, model switch, compaction, or a
+  changed prefix). Re-running it updates rows instead of adding them, calls the proxy already recorded are
+  skipped, and imported calls don't count toward `--budget-daily`. `--dry-run` and `--json` supported.
+
 ## [1.0.0] - 2026-12-06
 
 llmtap 1.0: it now helps you spend less, not just see what you spent.

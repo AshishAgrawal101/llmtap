@@ -30,6 +30,31 @@ llmtap wrap -- claude
 With a Claude subscription login (instead of an API key), traffic may not use the base URL in the same way; this
 hasn't been verified.
 
+**Import Claude Code's own logs**: Claude Code keeps a JSONL log per session under `~/.claude/projects` (or
+`$CLAUDE_CONFIG_DIR/projects`), with each call's model and token usage. `llmtap import` reads them, so you get spend
+and cache numbers for any session, wrapped or not, on an API key or a Pro/Max login:
+
+```bash
+llmtap import --dry-run          # what it found, without writing anything
+llmtap import                    # store it; safe to re-run, rows are updated, not duplicated
+llmtap stats --by tag:session    # then the usual commands work
+```
+
+What you get:
+
+- **Cost**: each call priced at API list price. On Pro/Max that isn't what you pay; it's what the same usage is
+  worth on the API. Totals can come out a little under Claude Code's own, because some of its small background
+  calls aren't written to the transcript.
+- **Cache rebuilds**: calls that wrote the whole prompt to the cache again instead of reading it, with a cause the
+  logs can show: an idle gap longer than the cache TTL (5 minutes, or 1 hour), a model switch, a compaction, or
+  "prefix changed" when none of those fits.
+- **Tags** on every row: `session`, `cwd`, `branch`, `subagent`, and `import=claude-code`.
+
+What you don't get: the logs keep the conversation, not the exact request bodies, so `llmtap xray` can't diff two
+imported calls to say *what* changed in the prefix. Run through `llmtap wrap -- claude` (API key) for that. Calls the
+proxy already recorded are skipped when you import, so doing both doesn't count anything twice, and imported calls
+don't count toward `--budget-daily`.
+
 **Status line**: show today's spend, cache hit rate and the last request's size at the bottom of Claude Code:
 
 ```bash
