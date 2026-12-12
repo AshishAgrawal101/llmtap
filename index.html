@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <title>Prompt cache checker · Compare two LLM prompts locally | llmtap</title>
+  <meta name="description" content="Find the first changed character in two LLM prompts. See how a timestamp or extra space shortens their shared prefix. Runs in your browser without an API key.">
+  <link rel="canonical" href="https://ashishagrawal101.github.io/llmtap/">
+  <meta property="og:title" content="Why did my prompt cache miss? · llmtap">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ashishagrawal101.github.io/llmtap/">
+  <meta property="og:image" content="https://ashishagrawal101.github.io/llmtap/preview.png">
+  <meta property="og:image:alt" content="The llmtap prompt checker finds the first different digit in two timestamps.">
+  <meta property="og:description" content="Compare two prompts in your browser. Find the first change and try moving the timestamp to the end.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="checker.css">
+  <script defer src="checker.js"></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4c0-1-1-2-2-2H5a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2h1"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M7 5h12v12"/></symbol>
+    <symbol id="swap-icon" viewBox="0 0 24 24"><path d="M4 12V4h12m-4-3 4 3-4 3M20 12v8H8m4-3-4 3 4 3"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="M9 15 15 9M10 6l2-2a5.65 5.65 0 0 1 8 8l-2 2M6 10l-2 2a5.65 5.65 0 0 0 8 8l2-2"/></symbol>
+  </svg>
+  <header>
+    <nav class="wrap" aria-label="Project">
+      <a class="brand" href="https://github.com/AshishAgrawal101/llmtap"><img src="mark.svg" width="30" height="30" alt="">llmtap</a>
+      <a href="dashboard/">Sample dashboard <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <a href="https://github.com/AshishAgrawal101/llmtap">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1>Prompt cache checker</h1>
+        <p>Compare two prompts to find the first character that breaks their shared prefix.</p>
+      </div>
+      <button id="share" class="plain"><svg aria-hidden="true"><use href="#link"/></svg><span>Copy example link</span></button>
+    </div>
+    <noscript>This checker needs JavaScript. You can also <a href="https://github.com/AshishAgrawal101/llmtap#find-a-cache-miss">try the CLI demo</a>.</noscript>
+    <section aria-label="Compare prompts">
+      <div class="controls">
+        <label class="example">Example
+          <select id="example">
+            <option value="clock">Changing timestamp</option>
+            <option value="id">Request ID</option>
+            <option value="space">Extra space</option>
+            <option value="append">Appended message</option>
+            <option value="custom">Your prompts</option>
+          </select>
+        </label>
+        <button class="plain" id="reset">Reset example</button>
+        <button class="plain" id="clear">Clear both</button>
+      </div>
+      <div class="editors">
+        <div class="pane">
+          <label for="a"><span class="tag">A</span> Previous prompt <span class="length" id="len-a"></span></label>
+          <div class="field">
+            <pre aria-hidden="true" id="mirror-a"></pre>
+            <textarea id="a" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="privacy" placeholder="Paste the earlier prompt here"></textarea>
+          </div>
+        </div>
+        <div class="pane">
+          <label for="b"><span class="tag">B</span> Next prompt <span class="length" id="len-b"></span></label>
+          <div class="field">
+            <pre aria-hidden="true" id="mirror-b"></pre>
+            <textarea id="b" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="privacy" placeholder="Paste the next prompt here"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="privacy">
+        <p id="privacy"><svg aria-hidden="true"><use href="#lock"/></svg> Compared in this tab. No uploads or saved prompts. Omit secrets.</p>
+        <button id="swap" class="plain"><svg aria-hidden="true"><use href="#swap-icon"/></svg>Swap prompts</button>
+      </div>
+      <div class="result">
+        <div class="readout" role="status" aria-live="polite" aria-atomic="true">
+          <h2 id="summary">Shared prefix</h2>
+          <span id="change"></span>
+        </div>
+        <div id="visual" aria-hidden="true">
+          <div class="track"><div id="fill"></div></div>
+          <div class="scale"><span>0</span><span id="fraction"></span><span id="end"></span></div>
+        </div>
+        <div class="suggestion">
+          <p id="hint"></p>
+          <button id="fix" class="primary" hidden>Move time to end</button>
+          <button id="jump" class="primary" hidden>Show first change</button>
+        </div>
+      </div>
+      <p id="meaning">This compares text. Actual cache reads depend on the model, tools, token count and cache settings.</p>
+    </section>
+    <section class="run" aria-labelledby="run-title">
+      <div><h2 id="run-title">Check a real request</h2>
+        <p>llmtap is a local Python proxy. Start with the simulated run, then <a href="https://github.com/AshishAgrawal101/llmtap#inspect-your-own-app">connect your app</a> to see your provider’s cache reads.</p>
+      </div>
+      <div class="terminal">
+        <div><code id="command">uvx --from llmtap-proxy llmtap demo --count 5</code>
+          <button id="copycmd" aria-label="Copy demo command" title="Copy demo command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+        </div>
+        <p>Requires <a href="https://docs.astral.sh/uv/">uv</a>. The demo uses simulated requests and needs no key.</p>
+      </div>
+    </section>
+    <details>
+      <summary>How does the shared prefix affect caching?</summary>
+      <p>The shared prefix is the identical text from the start of both prompts. Moving changing values after reusable instructions can give the provider a longer prefix to reuse. The example is deliberately short so you can see the edit.</p>
+      <p>For Claude, check the order of tools, system instructions and messages. If you set a cache breakpoint, put it at the end of the stable content. For OpenAI, keep the reusable instructions first and check the cached token count on the next call.</p>
+      <p>Counts here use Unicode code points. Line and column numbers start at one. Your browser normalizes line endings to LF. This checker doesn’t tokenize requests or predict a cache hit.</p>
+      <p>Provider guides · <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic</a> · <a href="https://developers.openai.com/api/docs/guides/prompt-caching">OpenAI</a></p>
+    </details>
+    <div role="status" id="notice" hidden></div>
+  </main>
+  <footer class="wrap"><a href="https://github.com/AshishAgrawal101/llmtap/discussions/22">Tried llmtap on your own app? Share what you found <svg aria-hidden="true"><use href="#out"/></svg></a>
+    <a href="https://github.com/AshishAgrawal101/llmtap/tree/gh-pages">Source code</a>
+    <a href="https://pypi.org/project/llmtap-proxy/">PyPI</a>
+  </footer>
+</body>
+</html>
