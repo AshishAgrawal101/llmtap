@@ -32,6 +32,7 @@
   <header>
     <nav class="wrap" aria-label="Project">
       <a class="brand" href="https://github.com/AshishAgrawal101/llmtap"><img src="mark.svg" width="30" height="30" alt="">llmtap</a>
+      <a href="receipt/" class="receipt-link">Claude Code receipt <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       <a href="dashboard/">Sample dashboard <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       <a href="https://github.com/AshishAgrawal101/llmtap">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
     </nav>
@@ -40,7 +41,7 @@
     <div class="intro">
       <div>
         <h1>Prompt cache checker</h1>
-        <p>Compare two prompts to find the first character that breaks their shared prefix.</p>
+        <p>Two nearly identical prompts. Find the first character that changed.</p>
       </div>
       <button id="share" class="plain"><svg aria-hidden="true"><use href="#link"/></svg><span>Copy example link</span></button>
     </div>
@@ -76,7 +77,7 @@
         </div>
       </div>
       <div class="privacy">
-        <p id="privacy"><svg aria-hidden="true"><use href="#lock"/></svg> Compared in this tab. No uploads or saved prompts. Omit secrets.</p>
+        <p id="privacy"><svg aria-hidden="true"><use href="#lock"/></svg> Your prompts stay in this tab. Omit secrets.</p>
         <button id="swap" class="plain"><svg aria-hidden="true"><use href="#swap-icon"/></svg>Swap prompts</button>
       </div>
       <div class="result">
@@ -107,7 +108,7 @@
         </div>
       </div>
       <div class="route" id="run-demo">
-        <p>Replay five simulated calls using llmtap’s local proxy. Search for <code>agent-run-42</code> in the dashboard and open the newest request under <strong>X-ray</strong>.</p>
+        <p>Run five simulated calls through llmtap's local proxy. In the dashboard, search for <code>agent-run-42</code> and open the newest request under <strong>X-ray</strong>.</p>
         <div class="terminal">
           <div><code id="command">uvx --from llmtap-proxy llmtap demo --count 5</code>
             <button id="copycmd" aria-label="Copy demo command" title="Copy demo command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
@@ -121,7 +122,7 @@
           <div><code>uvx --from llmtap-proxy llmtap import --dry-run --db :memory: --since 7d</code>
             <button aria-label="Copy Claude Code preview" title="Copy Claude Code preview"><svg aria-hidden="true"><use href="#copy"/></svg></button>
           </div>
-          <p>Requires <a href="https://docs.astral.sh/uv/">uv</a> and existing logs. Costs use API list prices, even for subscriptions. Logs can’t show the exact prompt change.</p>
+          <p>Requires <a href="https://docs.astral.sh/uv/">uv</a> and existing logs. Costs use API list prices, even for subscriptions. Logs can't show the exact prompt change.</p>
         </div>
       </div>
       <div class="route" id="run-python" hidden>
@@ -142,7 +143,7 @@
           <div><code>pytest --llmtap-mode replay</code>
             <button aria-label="Copy replay command" title="Copy replay command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
           </div>
-          <p>In <code>app.py</code>, change “one sentence” to “two sentences” and run again. The unmatched request fails offline. <a href="https://github.com/AshishAgrawal101/llmtap/blob/main/docs/pytest-plugin.md">Use replay in your tests</a>.</p>
+          <p>In <code>app.py</code>, change "one sentence" to "two sentences" and run again. The unmatched request fails offline. <a href="https://github.com/AshishAgrawal101/llmtap/blob/main/docs/pytest-plugin.md">Use replay in your tests</a>.</p>
         </div>
       </div>
     </section>
@@ -150,7 +151,7 @@
       <summary>How does the shared prefix affect caching?</summary>
       <p>The shared prefix is the identical text from the start of both prompts. Moving changing values after reusable instructions can give the provider a longer prefix to reuse. The example is deliberately short so you can see the edit.</p>
       <p>For Claude, check the order of tools, system instructions and messages. If you set a cache breakpoint, put it at the end of the stable content. For OpenAI, keep the reusable instructions first and check the cached token count on the next call.</p>
-      <p>Counts here use Unicode code points. Line and column numbers start at one. Your browser normalizes line endings to LF. This checker doesn’t tokenize requests or predict a cache hit.</p>
+      <p>Counts here use Unicode code points. Line and column numbers start at one. Your browser normalizes line endings to LF. This checker doesn't tokenize requests or predict a cache hit.</p>
       <p>Provider guides · <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic</a> · <a href="https://developers.openai.com/api/docs/guides/prompt-caching">OpenAI</a></p>
     </details>
     <div role="status" id="notice" hidden></div>

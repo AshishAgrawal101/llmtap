@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Your Claude Code receipt | llmtap</title>
+<meta name="description" content="Count your Claude Code calls, sessions and prompt cache rebuilds. Make a receipt from your local llmtap summary. No log uploads or account required.">
+<link rel="canonical" href="https://ashishagrawal101.github.io/llmtap/receipt/">
+<meta property="og:title" content="Your year in Claude Code">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ashishagrawal101.github.io/llmtap/receipt/">
+<meta property="og:description" content="How often did Claude Code rebuild your prompt cache? Print a receipt from your local session counts.">
+<meta property="og:image" content="https://ashishagrawal101.github.io/llmtap/receipt/preview.png">
+<meta property="og:image:alt" content="A sample Claude Code receipt showing session and cache rebuild counts.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../mark.svg">
+<link rel="stylesheet" href="print.css">
+<script src="stamp.js" defer></script>
+<script src="receipt.js" defer></script>
+</head>
+<body>
+<header><nav aria-label="llmtap tools">
+<a class="brand" href="../"><img width="30" height="30" src="../mark.svg" alt="">llmtap</a>
+<a href="../">Prompt checker</a>
+<a href="../dashboard/">Sample dashboard</a>
+<a href="https://github.com/AshishAgrawal101/llmtap">GitHub ↗</a>
+</nav></header>
+<main>
+<section class="desk">
+<div class="setup">
+  <h1>Your year in<br><em>Claude Code</em></h1>
+  <p class="intro">How often did Claude Code rebuild your prompt cache? Find out from the sessions on this computer.</p>
+  <div class="line"><h2>1. Run this in your terminal</h2><select id="window" aria-label="Time period"><option value="year">Year to date</option><option value="month">Last 30 days</option><option value="week">Last 7 days</option></select></div>
+  <div class="cmd"><code id="cmd"></code><button id="copy" type="button">Copy</button></div>
+  <p class="aside">Requires <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>. The command reads local logs in memory. It makes no model calls.</p>
+  <label for="input">2. Paste the JSON summary</label>
+  <textarea id="input" placeholder="Paste the output here. Leave the log files on disk." rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-describedby="privacy" maxlength="128000"></textarea>
+  <p id="privacy" class="aside">Your summary stays in this tab. Only counts go on the receipt.</p>
+  <p id="alert" role="alert" hidden></p>
+  <div class="actions"><button id="make" type="button">Make my receipt <span aria-hidden="true">→</span></button><button type="button" class="bare" id="reset">Reset</button></div>
+  <noscript>Turn on JavaScript to make a receipt.</noscript>
+</div>
+<div id="paper" tabindex="-1">
+  <div class="mat"><canvas width="1080" height="1350" id="ticket" role="img" aria-label="Sample receipt"></canvas></div>
+  <div class="save"><button id="download" type="button">Save sample PNG</button><button type="button" id="link" class="bare">Copy tool link</button></div>
+  <p id="status" role="status"></p>
+  <div class="finding" hidden>
+    <p id="tip"></p>
+    <a href="https://github.com/AshishAgrawal101/llmtap/discussions/22">Tell me how your run went on GitHub ↗</a>
+  </div>
+</div>
+</section>
+<section class="notes">
+<details><summary>What counts as a rebuild?</summary>
+<p>llmtap counts a rebuild when a call writes at least 1,024 tokens to the cache and reads back less than half the previous prompt in the same chain.</p>
+<p>Why did it happen? The logs can point to compaction, a model switch or a pause long enough for the cache to expire. "Prefix changed" covers the remaining cases. It's a guess. To pinpoint an edit, <a href="../">compare two prompts</a> or <a href="../#python">record the calls locally</a>.</p>
+<p><a href="https://github.com/AshishAgrawal101/llmtap/blob/main/llmtap/importer.py">Read the counting rules on GitHub</a></p></details>
+<details><summary>What's in the image?</summary>
+<p>The PNG includes the selected time range, call counts and a breakdown of rebuilds. You'll see a QR code too. It opens this blank tool. Your projects, account details, prompts, model names and prices stay out of the image.</p>
+<p>The CLI summary omits the time range. Keep the menu set to the period you used in your terminal. Deleted logs and activity on other computers won't appear here.</p></details>
+</section>
+<footer><a href="https://github.com/AshishAgrawal101/llmtap/discussions/22">How did your first run go? ↗</a><a href="https://github.com/AshishAgrawal101/llmtap/tree/gh-pages/receipt">Source ↗</a></footer>
+</main>
+</body></html>
