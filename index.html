@@ -96,15 +96,54 @@
       </div>
       <p id="meaning">This compares text. Actual cache reads depend on the model, tools, token count and cache settings.</p>
     </section>
-    <section class="run" aria-labelledby="run-title">
-      <div><h2 id="run-title">Check a real request</h2>
-        <p>llmtap is a local Python proxy. Start with the simulated run, then <a href="https://github.com/AshishAgrawal101/llmtap#inspect-your-own-app">connect your app</a> to see your provider’s cache reads.</p>
-      </div>
-      <div class="terminal">
-        <div><code id="command">uvx --from llmtap-proxy llmtap demo --count 5</code>
-          <button id="copycmd" aria-label="Copy demo command" title="Copy demo command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+    <section class="run" aria-labelledby="run-title" id="try">
+      <div class="run-head">
+        <h2 id="run-title">Run llmtap locally</h2>
+        <div class="choices" role="group" aria-label="Choose a workflow">
+          <button id="demo" aria-controls="run-demo" aria-pressed="true">Demo</button>
+          <button id="claude-code" aria-controls="run-claude" aria-pressed="false">Claude Code</button>
+          <button id="python" aria-controls="run-python" aria-pressed="false">Python app</button>
+          <button id="pytest" aria-controls="run-pytest" aria-pressed="false">pytest</button>
         </div>
-        <p>Requires <a href="https://docs.astral.sh/uv/">uv</a>. The demo uses simulated requests and needs no key.</p>
+      </div>
+      <div class="route" id="run-demo">
+        <p>Replay five simulated calls using llmtap’s local proxy. Search for <code>agent-run-42</code> in the dashboard and open the newest request under <strong>X-ray</strong>.</p>
+        <div class="terminal">
+          <div><code id="command">uvx --from llmtap-proxy llmtap demo --count 5</code>
+            <button id="copycmd" aria-label="Copy demo command" title="Copy demo command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+          </div>
+          <p>Requires <a href="https://docs.astral.sh/uv/">uv</a>. No API key needed. Press Ctrl+C to stop the demo.</p>
+        </div>
+      </div>
+      <div class="route" id="run-claude" hidden>
+        <p>Check the last seven days of <a href="https://github.com/AshishAgrawal101/llmtap/blob/main/docs/agents.md#claude-code">Claude Code sessions</a> for cache rebuilds. The preview reads local logs into memory without importing them into your history or calling a model.</p>
+        <div class="terminal">
+          <div><code>uvx --from llmtap-proxy llmtap import --dry-run --db :memory: --since 7d</code>
+            <button aria-label="Copy Claude Code preview" title="Copy Claude Code preview"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+          </div>
+          <p>Requires <a href="https://docs.astral.sh/uv/">uv</a> and existing logs. Costs use API list prices, even for subscriptions. Logs can’t show the exact prompt change.</p>
+        </div>
+      </div>
+      <div class="route" id="run-python" hidden>
+        <p>Run a script that makes two related calls using a <a href="https://github.com/AshishAgrawal101/llmtap/blob/main/docs/integrations.md">compatible SDK</a>. Replace <code>app.py</code> with that script. Once it finishes, inspect the latest request with the second command.</p>
+        <div class="terminal">
+          <div><code>uvx --from llmtap-proxy llmtap wrap -- python app.py</code>
+            <button aria-label="Copy wrapper command" title="Copy wrapper command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+          </div>
+          <div><code>uvx --from llmtap-proxy llmtap xray</code>
+            <button aria-label="Copy X-ray command" title="Copy X-ray command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+          </div>
+          <p>Requires <a href="https://docs.astral.sh/uv/">uv</a>. Live calls can cost money. Prompts and responses are saved locally. Use non-sensitive data.</p>
+        </div>
+      </div>
+      <div class="route" id="run-pytest" hidden>
+        <p>Try the <a href="https://github.com/AshishAgrawal101/llmtap/tree/main/examples/pytest_plugin">four offline tests</a> in a checkout of llmtap. In a virtual environment with <code>pytest</code> and <code>llmtap-proxy</code> installed, run this from <code>examples/pytest_plugin</code>.</p>
+        <div class="terminal">
+          <div><code>pytest --llmtap-mode replay</code>
+            <button aria-label="Copy replay command" title="Copy replay command"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+          </div>
+          <p>In <code>app.py</code>, change “one sentence” to “two sentences” and run again. The unmatched request fails offline. <a href="https://github.com/AshishAgrawal101/llmtap/blob/main/docs/pytest-plugin.md">Use replay in your tests</a>.</p>
+        </div>
       </div>
     </section>
     <details>

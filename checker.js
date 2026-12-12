@@ -212,7 +212,23 @@ async function copyValue(value, confirmation) {
   }
   notice.hidden = false;
 }
-get("copycmd").onclick = () => copyValue(get("command").textContent, "Demo command copied");
+const workflows = [...document.querySelectorAll(".choices button")];
+function chooseWorkflow(selected) {
+  for (const button of workflows) {
+    button.setAttribute("aria-pressed", String(button === selected));
+    get(button.getAttribute("aria-controls")).hidden = button !== selected;
+  }
+}
+for (const button of workflows) button.onclick = () => chooseWorkflow(button);
+function linkedWorkflow() {
+  const target = workflows.find(button => location.hash === "#" + button.id);
+  if (target) chooseWorkflow(target);
+}
+linkedWorkflow();
+window.addEventListener("hashchange", linkedWorkflow);
+for (const button of document.querySelectorAll(".terminal button")) {
+  button.onclick = () => copyValue(button.previousElementSibling.textContent, "Command copied");
+}
 get("share").onclick = () => {
   const url = document.querySelector("link[rel=canonical]").href;
   const fragment = editing ? "" : "#" + example + (moved ? "-fixed" : "");
