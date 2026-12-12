@@ -46,8 +46,10 @@ def test_node_wrapper_version(node_executable: str) -> None:
         errors="replace",
         cwd=REPO_ROOT,
     )
+    from llmtap import __version__
+
     assert proc.returncode == 0
-    assert "0." in proc.stdout
+    assert __version__ in proc.stdout
 
 
 def test_node_wrapper_argument_forwarding(node_executable: str) -> None:

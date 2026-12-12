@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+llmtap 1.1: see your Claude Code spend even on a Pro/Max login.
+
 ### Added
 
 - **`llmtap import`**: reads Claude Code's own session logs (`~/.claude/projects`, or `$CLAUDE_CONFIG_DIR`) into
@@ -393,7 +397,8 @@ First public release.
 - **`llmtap demo`**: built-in mock upstream and traffic generator for trying everything without an API key.
 - Composite GitHub Action (`action.yml`) for replaying cassettes in CI.
 
-[Unreleased]: https://github.com/AshishAgrawal101/llmtap/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/AshishAgrawal101/llmtap/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/AshishAgrawal101/llmtap/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.1...v1.0.0
 [0.7.1]: https://github.com/AshishAgrawal101/llmtap/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/AshishAgrawal101/llmtap/compare/v0.6.0...v0.7.0
