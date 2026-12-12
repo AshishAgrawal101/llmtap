@@ -1,161 +1,85 @@
-<div align="center">
+# llmtap
 
-<img src="assets/logo.svg" alt="llmtap" width="360">
+llmtap is a local proxy for debugging LLM calls. It shows what your app sent, which parts of the prompt changed, and how many tokens the provider read from cache.
 
-### The flight recorder & firewall for LLM apps and coding agents.
+[PyPI](https://pypi.org/project/llmtap-proxy/) · [SDK setup](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/integrations.md) · [Coding agents](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/agents.md) · [Changelog](https://github.com/AshishAgrawal101/llmtap/blob/main/CHANGELOG.md)
 
-**One command. Zero code changes. Zero dependencies. Nothing leaves your machine.**<br>
-See every LLM call and what it cost, find out why your prompt cache missed, keep real API keys away from agents,
-and stop leaked secrets and runaway loops before they reach the API.
+<a name="-30-second-start"></a>
 
-[![PyPI](https://img.shields.io/pypi/v/llmtap-proxy?color=3775A9&label=pypi)](https://pypi.org/project/llmtap-proxy/)
-[![Downloads](https://img.shields.io/pypi/dm/llmtap-proxy?color=2ea44f)](https://pypistats.org/packages/llmtap-proxy)
-[![CI](https://github.com/AshishAgrawal101/llmtap/actions/workflows/ci.yml/badge.svg)](https://github.com/AshishAgrawal101/llmtap/actions/workflows/ci.yml)
-[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-llmtap%20secret%20scan-2ea44f?logo=github)](https://github.com/marketplace/actions/llmtap-secret-scan)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Zero dependencies](https://img.shields.io/badge/dependencies-zero-2ea44f)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-ff69b4)](CONTRIBUTING.md)
+## Find a cache miss
 
-[30-second start](#-30-second-start) ·
-[Features](#-features) ·
-[Cassettes for CI](#-recordreplay-cassettes-vcr-for-llms) ·
-[Guard](#-secret-guard) ·
-[What may leave](#-what-may-leave) ·
-[X-ray](#-x-ray-what-your-coding-agent-sends) ·
-[CLI](#-cli-cheatsheet) ·
-[How it works](#-how-it-works) ·
-[Comparison](#-how-does-it-compare) ·
-[FAQ](#-faq)
+In this example, an agent puts the time at the top of its system prompt. The next two requests look almost identical. One hits the cache and one misses.
 
-</div>
+![The llmtap dashboard shows a cache hit, then a miss when the time in the system prompt changes from 14:02 to 14:07.](https://raw.githubusercontent.com/AshishAgrawal101/llmtap/main/assets/prompt-cache-demo.gif)
+
+Try it with [uv](https://docs.astral.sh/uv/). The demo runs locally with simulated requests and needs no API key.
 
 ```bash
-llmtap wrap -- python my_agent.py
+uvx --from llmtap-proxy llmtap demo --count 5
 ```
 
-That's the whole integration. llmtap starts a local proxy, points your app's LLM SDKs at it through
-environment variables, runs your command, and prints what happened when it exits: every request, every token,
-every cent.
+If you use pip, run `python -m pip install llmtap-proxy` with Python 3.11 or newer, then `llmtap demo --count 5`.
 
-| If you… | llmtap gives you |
-|---|---|
-| run **Claude Code, Codex or Aider** | what each call cost, where the tokens go, why the cache missed, a hard budget, and placeholder keys instead of real ones ([setup](docs/agents.md)) |
-| build an **LLM app** | a live dashboard of every request, guards for leaked secrets, and free offline replay of LLM calls in your tests |
-| want to **spend less** | `llmtap optimize`: ranked ways to cut the bill with the exact fix for each, and `--auto-cache` to turn on prompt caching without touching your code |
-| want to keep **secrets out of git** | `llmtap scan .` and a [GitHub Action](https://github.com/marketplace/actions/llmtap-secret-scan) that also find your own `.env` values base64- or hex-encoded |
+1. In the dashboard, search for `agent-run-42`. You should see three requests.
+2. Open the middle request, select **X-ray** and scroll to **Prompt cache**. It shows a hit.
+3. Open the newest request. Look at the first line of the system prompt.
 
----
+```diff
+- Current time: 14:02
++ Current time: 14:07
+```
 
-## ⚡ 30-second start
+The requests ran seconds apart. Those times are part of the prompt. If you see this in your app, try moving the clock after the reusable instructions and check your provider’s cache reads again.
+
+Press **Ctrl+C** to stop the demo. It uses a temporary database.
+
+## Inspect your own app
+
+In a Python environment with a working OpenAI or Anthropic client, replace `app.py` with a script that makes a couple of related calls.
 
 ```bash
-uvx --from llmtap-proxy llmtap demo   # just looking? runs the demo without installing anything (needs uv)
-
-pip install llmtap-proxy              # stdlib only, nothing else gets installed; the command is `llmtap` (pipx works too)
-llmtap demo                           # fake LLM traffic + the live dashboard in your browser. No API key needed.
-llmtap demo --history 5000            # ...with a busy synthetic week already in it
-llmtap wrap -- python app.py          # now do it for real with your own app
+python -m pip install llmtap-proxy
+llmtap wrap -- python app.py
+llmtap xray
 ```
 
-If llmtap saves you money or a leaked key, a ⭐ [on GitHub](https://github.com/AshishAgrawal101/llmtap) helps other
-people find it.
+`wrap` points the SDK at the proxy for that run. If you see no traffic, check whether the client sets its own base URL. After your script finishes, run `llmtap serve` to browse the recorded requests.
+
+**Live calls go to your provider and can cost money.** llmtap stores prompts and responses in a local SQLite database. Use non-sensitive test data and keep recordings private.
+
+[What did you find on your first run?](https://github.com/AshishAgrawal101/llmtap/discussions/22) A sentence about your setup and what worked or got in the way is plenty. Leave out logs and credentials.
+
+<a name="-features"></a>
+
+## Common tasks
+
+| Task | Start here |
+| --- | --- |
+| Inspect a running app | `llmtap wrap -- python app.py` or [configure the SDK](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/integrations.md) |
+| Find expensive requests | `llmtap optimize` ranks possible savings from recorded usage |
+| Inspect Claude Code sessions | `llmtap import --dry-run` previews the [local log import](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/agents.md). Subscription costs are API price estimates |
+| Repeat a test offline | [Record a response with pytest](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/pytest-plugin.md) or [replay a cassette in CI](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/cassettes.md) |
+| Check prompts for credentials | [Choose whether to warn, redact or block](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/guard.md) |
+| Set a budget or stop a loop | [Configure spending and repetition limits](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/configuration.md) |
+
+llmtap uses the Python standard library. Any client that lets you change its base URL can send requests through the proxy.
 
 <div align="center">
-  <img src="assets/demo.gif" alt="llmtap tour: the dashboard, a leaked key caught, why a coding agent's prompt cache missed, light theme" width="900">
-  <br><br>
+  <a href="https://raw.githubusercontent.com/AshishAgrawal101/llmtap/v1.1.0/assets/demo.gif">Watch the full dashboard tour</a><br><br>
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/dashboard-light.png">
-    <img src="assets/dashboard.png" alt="The llmtap dashboard: spend, requests, tokens, cache savings, leaks caught, spend by model, context X-ray and the live request feed" width="900">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/AshishAgrawal101/llmtap/v1.1.0/assets/dashboard-light.png">
+    <img src="https://raw.githubusercontent.com/AshishAgrawal101/llmtap/v1.1.0/assets/dashboard.png" alt="The llmtap dashboard: spend, requests, tokens, cache savings, leaks caught, spend by model, context X-ray and the live request feed" width="900">
   </picture>
   <br><sub>The live dashboard at <code>http://127.0.0.1:4141/_llmtap/</code>. Works offline, no CDN, no account.</sub>
 </div>
 
 ---
 
-## 🤔 Why
+<a name="-usage"></a>
 
-If you build with LLMs you have probably hit at least one of these:
+## Connect a client
 
-- **Surprise bills.** An eval loop or a forgotten `for` loop burned $80 overnight, and the provider console only tells you *tomorrow*, in aggregate.
-- **Flaky, expensive LLM tests.** CI needs a real API key, every run costs money, and the model answers slightly differently each time.
-- **Leaked keys in prompts.** Someone pastes a `.env` file, a stack trace or a config blob into a prompt, and your AWS key is now in a third party's logs.
-- **Agents stuck in loops at 3am.** The agent retries the same tool call 400 times. Nothing stops it except your credit card limit.
-- **No idea what your framework actually sends.** LangChain, LlamaIndex or an agent SDK builds a 9,000-token prompt behind your back, and you can't see it.
-
-llmtap sits on the wire between your code and the LLM API, so it sees *exactly* what is sent and received,
-no matter which language, SDK or framework produced it. It's just a base URL.
-
-## ✨ Features
-
-<table>
-<tr>
-<td width="33%" valign="top">
-
-**🔴 Live dashboard**<br>
-Every request and response, streaming included, in a local web UI. Search prompts, inspect raw bodies, watch spend tick up in real time.
-
-</td>
-<td width="33%" valign="top">
-
-**💸 Exact cost tracking**<br>
-Per-call USD cost from reported token usage (including prompt-cache reads and writes) for Claude (direct or on AWS Bedrock), GPT, o-series, Gemini, Llama, DeepSeek and more.
-
-</td>
-<td width="33%" valign="top">
-
-**📼 Record & replay**<br>
-VCR for LLMs. Record real traffic to a `.jsonl` cassette once, then replay it in CI with fake keys: deterministic, offline, $0.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**✂️ Spend less**<br>
-`llmtap optimize` ranks every way your bill can shrink, with the fix. `--auto-cache` turns on prompt caching for you, and the dev cache makes re-runs free.
-
-</td>
-<td valign="top">
-
-**🛡️ Secret guard**<br>
-Detects API keys, tokens, private keys and JWTs (and optionally emails, phone numbers and cards) in prompts. Warn, redact or block.
-
-</td>
-<td valign="top">
-
-**🧯 Budgets & loop breaker**<br>
-Hard daily and per-session spend caps, plus automatic blocking of identical requests repeated N times in W seconds.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**🔌 Every provider**<br>
-Anthropic, OpenAI, OpenRouter, Groq, Together, Mistral, DeepSeek, Ollama, and any OpenAI-compatible endpoint you add.
-
-</td>
-<td valign="top">
-
-**🌍 Every language**<br>
-Python, Node, Go, Rust, curl: if it lets you set a base URL, llmtap sees it. Streaming (SSE) is relayed chunk by chunk.
-
-</td>
-<td valign="top">
-
-**📦 Zero dependencies**<br>
-Pure Python 3.11+ standard library. SQLite for storage. No Docker, no signup, no telemetry. Nothing leaves your machine except the upstream call.
-
-</td>
-</tr>
-</table>
-
----
-
-## 🚀 Usage
-
-### Option 1: `llmtap wrap` (recommended)
+### Run a command with `llmtap wrap`
 
 ```bash
 llmtap wrap -- python my_agent.py
@@ -173,7 +97,7 @@ and prints a cost/usage summary when the command finishes:
 | `OPENAI_API_BASE` | `http://127.0.0.1:<port>/v1` | Older clients, LangChain, Aider |
 | `LLMTAP_URL` | `http://127.0.0.1:<port>` | Your own code, if you want to build URLs for other upstreams |
 
-### Option 2: run the proxy, point your app at it
+### Start the proxy separately
 
 ```bash
 llmtap serve                     # proxy + dashboard on http://127.0.0.1:4141
@@ -247,9 +171,9 @@ curl http://127.0.0.1:4141/v1/chat/completions \
 </details>
 
 More: Go, LangChain, LlamaIndex, Vercel AI SDK, Claude Agent SDK, LiteLLM, DSPy, Aider, Ollama… in
-**[docs/integrations.md](docs/integrations.md)**.
+**[docs/integrations.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/integrations.md)**.
 
-### Other providers: the `/<name>/` prefix
+### Route other providers with `/<name>/`
 
 Any upstream in the config gets a path prefix. Point an OpenAI-compatible client at `http://127.0.0.1:4141/<name>/v1`:
 
@@ -326,7 +250,9 @@ llmtap stats --by tag:feature --since 7d     # what does each feature cost?
 
 ---
 
-## 📼 Record/replay cassettes (VCR for LLMs)
+<a name="-recordreplay-cassettes-vcr-for-llms"></a>
+
+## Record and replay requests
 
 Record real LLM traffic once, commit it, and your test suite replays it forever: **no API keys in CI, no cost,
 no flakiness**, and it works for any language because it happens at the HTTP layer.
@@ -367,9 +293,11 @@ replayed in order and the last one repeats. Streaming responses are replayed as 
     command: pytest -q
 ```
 
-Full guide with a pytest example: **[docs/cassettes.md](docs/cassettes.md)** · [examples/pytest_cassette](examples/pytest_cassette) · [examples/github-actions.yml](examples/github-actions.yml)
+Full guide with a pytest example: **[docs/cassettes.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/cassettes.md)** · [examples/pytest_cassette](https://github.com/AshishAgrawal101/llmtap/tree/main/examples/pytest_cassette) · [examples/github-actions.yml](https://github.com/AshishAgrawal101/llmtap/blob/main/examples/github-actions.yml)
 
-## 🧪 pytest plugin: free, deterministic LLM tests
+<a name="-pytest-plugin-free-deterministic-llm-tests"></a>
+
+## Use pytest fixtures
 
 ```python
 def test_summary(llmtap):          # `llmtap` fixture ships with the package
@@ -379,14 +307,16 @@ def test_summary(llmtap):          # `llmtap` fixture ships with the package
 
 The first run (with real keys) records to `cassettes/<test>.jsonl`. Commit it. After that the test replays offline:
 no API key, no cost, no flakiness. In CI (`CI=1`) it defaults to replay, and a request with no recording fails the test
-with a message telling you to re-record (`pytest --llmtap-record`). Details: [docs/pytest-plugin.md](docs/pytest-plugin.md).
+with a message telling you to re-record (`pytest --llmtap-record`). Details: [docs/pytest-plugin.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/pytest-plugin.md).
 
-## 🩻 X-ray: what your coding agent sends
+<a name="-x-ray-what-your-coding-agent-sends"></a>
+
+## Inspect the prompt with X-ray
 
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/xray-light.png">
-    <img src="assets/xray.png" alt="The X-ray tab: input split into system prompt, tool definitions, history and new input; tokens per MCP server and tool; and why the prompt cache missed (a timestamp in the system prompt)" width="900">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/AshishAgrawal101/llmtap/v1.1.0/assets/xray-light.png">
+    <img src="https://raw.githubusercontent.com/AshishAgrawal101/llmtap/v1.1.0/assets/xray.png" alt="The X-ray tab: input split into system prompt, tool definitions, history and new input; tokens per MCP server and tool; and why the prompt cache missed (a timestamp in the system prompt)" width="900">
   </picture>
 </div>
 
@@ -424,7 +354,7 @@ prompt cache: ~$1.90 lost to fixable misses (system prompt changed x14 incl. 14 
 
 It uses the token counts each call actually reported, so no calls are made.
 
-Setup for Claude Code, Codex, Aider and other agents: **[docs/agents.md](docs/agents.md)**.
+Setup for Claude Code, Codex, Aider and other agents: **[docs/agents.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/agents.md)**.
 
 On a Claude Pro/Max login, or for runs you didn't wrap, `llmtap import` reads Claude Code's own session logs instead:
 each call priced at API list price, plus the cache rebuilds and what caused them. The logs don't keep request bodies,
@@ -433,7 +363,9 @@ so `xray`'s exact prompt diff still needs `wrap`.
 In Claude Code, `llmtap statusline` shows today's spend, cache hit rate and the last request's size in the status
 bar: run `llmtap statusline --setup` for the settings snippet.
 
-## 📊 Find where the money goes
+<a name="-find-where-the-money-goes"></a>
+
+## Cost reports
 
 ```bash
 llmtap report --since 7d -o report.html   # shareable, self-contained HTML (or --format md / json)
@@ -442,9 +374,11 @@ llmtap doctor                             # checks your setup and tells you how 
 ```
 
 The report's **waste finder** groups identical requests and tells you what `--cache` would have saved.
-See [docs/report.md](docs/report.md) and a [sample report](assets/sample-report.html).
+See [docs/report.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/report.md) and a [sample report](https://github.com/AshishAgrawal101/llmtap/blob/main/assets/sample-report.html).
 
-## ✂️ Spend less: `optimize` and `--auto-cache`
+<a name="-spend-less-optimize-and---auto-cache"></a>
+
+## Caching and cost estimates
 
 ```bash
 llmtap optimize                     # last 7 days: where the bill can shrink, ranked by dollars
@@ -486,7 +420,9 @@ what your app sent; the call is tagged `auto_cache` so you can see it working in
 llmtap wrap --auto-cache -- python app.py     # or auto_cache = true in llmtap.toml, LLMTAP_AUTO_CACHE=1
 ```
 
-## 🤖 MCP server: let your agent see its own spend
+<a name="-mcp-server-let-your-agent-see-its-own-spend"></a>
+
+## Query usage through MCP
 
 ```bash
 claude mcp add llmtap -- llmtap mcp
@@ -496,7 +432,9 @@ Then ask Claude Code "what have I spent today?" or "why did that last call miss 
 read-only and local: four tools (`spend_summary`, `recent_requests`, `explain_request`, `optimize`) that read
 llmtap's database over stdio. No network, no writes, no keys. Any MCP client works; the command is `llmtap mcp`.
 
-## ♻️ Dev cache
+<a name="-dev-cache"></a>
+
+## Development cache
 
 ```bash
 llmtap wrap --cache -- python app.py                   # identical requests are served locally
@@ -506,7 +444,9 @@ llmtap serve --cache --cache-ttl 3600                  # expire entries after an
 The cache uses the same matching as cassettes, stores only 2xx responses, and records what each hit
 **saved** you. Cached responses show up as `cache` in the dashboard and in `llmtap stats --by source`.
 
-## 🛡️ Secret guard
+<a name="-secret-guard"></a>
+
+## Secret guard
 
 llmtap scans every outgoing request body for credentials before it leaves your machine.
 
@@ -521,7 +461,7 @@ Detects AWS access & secret keys, Anthropic, OpenAI, GitHub, Slack, Stripe and G
 JWTs and generic `password=` / `api_key:`-style assignments. Previews are masked (`sk-ant-…a1b2`), so the
 dashboard never shows the full secret.
 
-### `llmtap scan`: the same check in CI and pre-commit
+### Run `llmtap scan` in CI and pre-commit
 
 ```bash
 llmtap scan .                        # the repository: tracked + untracked files, not ignored ones
@@ -564,9 +504,11 @@ repos:
 On GitHub, findings show up on the right line of the pull request. To keep a line on purpose, add a comment
 containing `llmtap:allow` to it.
 
-Full table of detectors: **[docs/guard.md](docs/guard.md)**
+Full table of detectors: **[docs/guard.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/guard.md)**
 
-## 🔑 Key vault: your AI never sees your API keys
+<a name="-key-vault-your-ai-never-sees-your-api-keys"></a>
+
+## Key vault
 
 Paste a key once and let your code, or an AI coding agent working on it, use it without seeing it:
 
@@ -579,9 +521,11 @@ Or click **Keys** in the dashboard and paste it there. llmtap swaps the placehol
 only towards that key's own provider, and only within the limits you set per key: a daily or total dollar cap,
 allowed models, an expiry date, or a pause switch. The real key is never shown again, never stored in the history and
 scrubbed from anything echoed back. It keeps keys out of prompts, logs and committed files; it is not a sandbox
-against programs running as you. Details: **[docs/keys.md](docs/keys.md)**
+against programs running as you. Details: **[docs/keys.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/keys.md)**
 
-## 🚧 What may leave
+<a name="-what-may-leave"></a>
+
+## Control outbound data
 
 A spend cap limits the bill, not what goes out. These checks look at the content of each request:
 
@@ -601,9 +545,11 @@ llmtap wrap --max-request-kb 1024 -- claude   # refuse giant uploads
   That stops a prompt injection from sending your data out under someone else's API key.
 
 llmtap only sees LLM traffic, so an agent with network access can still `curl` data out. The real fix is a box where
-llmtap is the only way out: **[docs/sandbox.md](docs/sandbox.md)**. Details: **[docs/what-may-leave.md](docs/what-may-leave.md)**
+llmtap is the only way out: **[docs/sandbox.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/sandbox.md)**. Details: **[docs/what-may-leave.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/what-may-leave.md)**
 
-## 🧯 Budgets & loop breaker
+<a name="-budgets--loop-breaker"></a>
+
+## Budgets and loop detection
 
 ```bash
 llmtap wrap --budget-daily 5 --budget-session 1 -- python agent.py
@@ -623,7 +569,9 @@ Refusals are returned as provider-shaped error JSON, so your SDK raises its norm
 `llmtap: runaway loop detected — this exact request was sent 5 times in 60s`).
 Cache and cassette hits cost nothing and don't count toward budgets.
 
-## ⚙️ Configuration
+<a name="-configuration"></a>
+
+## Configuration
 
 Precedence: defaults ← `llmtap.toml` ← `LLMTAP_*` env vars ← CLI flags. llmtap looks for `./llmtap.toml`, then
 `~/.config/llmtap/config.toml`, or use `--config path`.
@@ -647,11 +595,13 @@ input = 0.50
 output = 1.50
 ```
 
-Every field, env var and flag: **[docs/configuration.md](docs/configuration.md)** · full example: [llmtap.example.toml](llmtap.example.toml)
+Every field, env var and flag: **[docs/configuration.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/configuration.md)** · full example: [llmtap.example.toml](https://github.com/AshishAgrawal101/llmtap/blob/main/llmtap.example.toml)
 
 ---
 
-## 🧰 CLI cheatsheet
+<a name="-cli-cheatsheet"></a>
+
+## Command reference
 
 | Command | What it does |
 |---|---|
@@ -668,8 +618,8 @@ Every field, env var and flag: **[docs/configuration.md](docs/configuration.md)*
 | `llmtap doctor [--online]` | Check your setup (port, db, env vars, SQLite) and get fix hints |
 | `llmtap prices [filter]` | Show the built-in price table |
 | `llmtap scan [path\|.\|-]` | Scan files, folders or stdin for key patterns and your own secrets; exit 1 on findings |
-| `llmtap keys [add\|limit\|remove] …` | Store API keys apps can use without seeing them, with per-key limits ([docs](docs/keys.md)) |
-| `llmtap canary [add\|list\|remove]` | Plant fake secrets in `.env`; llmtap blocks and reports them if they're ever sent ([docs](docs/what-may-leave.md#canaries)) |
+| `llmtap keys [add\|limit\|remove] …` | Store API keys apps can use without seeing them, with per-key limits ([docs](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/keys.md)) |
+| `llmtap canary [add\|list\|remove]` | Plant fake secrets in `.env`; llmtap blocks and reports them if they're ever sent ([docs](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/what-may-leave.md#canaries)) |
 | `llmtap xray [id] [--since today] [--json]` | Context split, tool/MCP bloat and prompt-cache misses with their causes |
 | `llmtap whatif [MODEL…] [--since today]` | What your recorded calls would have cost on other models, and with a working prompt cache |
 | `llmtap optimize [--since 7d] [--json]` | Ranked ways to cut spend (caching, cache misses, duplicates, unused tools, cheaper model) with the fix for each |
@@ -685,7 +635,9 @@ Common flags for `serve` / `wrap`: `--port --host --db --config --quiet --timeou
 
 ---
 
-## 🔍 How it works
+<a name="-how-it-works"></a>
+
+## How it works
 
 ```
   your app / agent                 llmtap  (127.0.0.1:4141)                        upstream APIs
@@ -710,11 +662,16 @@ Common flags for `serve` / `wrap`: `--port --host --db --config --quiet --timeou
 3. Otherwise it forwards the request over HTTPS with your original auth headers, relaying streamed chunks as they arrive.
 4. It parses token usage from the response (or SSE stream), prices it, stores the exchange in SQLite, and pushes it to the dashboard.
 
-Module map and design notes: **[docs/architecture.md](docs/architecture.md)**
+Module map and design notes: **[docs/architecture.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/architecture.md)**
 
 ---
 
-## 🥊 How does it compare?
+<a name="-how-does-it-compare"></a>
+
+## Comparison
+
+<details>
+<summary>Compare local debugging, testing and hosted tools</summary>
 
 llmtap is deliberately small: a local, zero-dependency tool for **seeing, testing and guarding** LLM traffic on your
 machine and in CI. The hosted platforms do a lot we don't, so pick the right tool for the job.
@@ -741,9 +698,13 @@ machine and in CI. The hosted platforms do a lot we don't, so pick the right too
 **They combine well:** run llmtap in front of a LiteLLM proxy (add it as an upstream), or use llmtap for local dev and
 CI while production traces go to your hosted platform.
 
+</details>
+
 ---
 
-## ❓ FAQ
+<a name="-faq"></a>
+
+## FAQ
 
 <details>
 <summary><b>Does my data leave my machine?</b></summary>
@@ -793,19 +754,21 @@ tier (half price).
 <summary><b>Can I expose it on my network?</b></summary>
 
 It binds to `127.0.0.1` by default. The dashboard has no authentication and shows full prompts, so only use
-`--host 0.0.0.0` on a network you trust. See [SECURITY.md](SECURITY.md).
+`--host 0.0.0.0` on a network you trust. See [SECURITY.md](https://github.com/AshishAgrawal101/llmtap/blob/main/SECURITY.md).
 </details>
 
 <details>
 <summary><b>Why does my SDK retry on a cassette miss?</b></summary>
 
 The official Anthropic and OpenAI SDKs retry HTTP 409. Set `max_retries=0` on clients used in replayed tests so a
-miss fails immediately. See [docs/cassettes.md](docs/cassettes.md).
+miss fails immediately. See [docs/cassettes.md](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/cassettes.md).
 </details>
 
 ---
 
-## 🗺️ Roadmap
+<a name="-roadmap"></a>
+
+## Roadmap
 
 Ideas we'd love help with. None of these exist yet:
 
@@ -817,18 +780,20 @@ Ideas we'd love help with. None of these exist yet:
 
 Have a better idea? [Open an issue](https://github.com/AshishAgrawal101/llmtap/issues/new/choose).
 
-## 🤝 Contributing
+<a name="-contributing"></a>
+
+## Contributing
 
 PRs are very welcome, especially new price entries, guard detectors, upstream presets and integration snippets.
-The one hard rule is **standard library only**. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The one hard rule is **standard library only**. See [CONTRIBUTING.md](https://github.com/AshishAgrawal101/llmtap/blob/main/CONTRIBUTING.md).
 
 ```bash
 git clone https://github.com/AshishAgrawal101/llmtap && cd llmtap
 pip install -e ".[dev]" && pytest -q
 ```
 
-## 📄 License
+<a name="-license"></a>
 
-[MIT](LICENSE) © 2026 llmtap contributors
+## License
 
-<div align="center"><sub>If llmtap saved you money or a 3am page, a ⭐ helps others find it.</sub></div>
+[MIT](https://github.com/AshishAgrawal101/llmtap/blob/main/LICENSE) © 2026 llmtap contributors

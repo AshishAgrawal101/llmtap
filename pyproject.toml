@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llmtap-proxy"
-version = "1.1.0"
-description = "The flight recorder & firewall for LLM apps. See, cache, replay, budget and secure every LLM call — zero code changes, zero dependencies."
+version = "1.1.1"
+description = "Local LLM proxy for debugging prompt cache misses, inspecting token costs and replaying API calls in tests."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
