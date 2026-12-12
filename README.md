@@ -8,7 +8,9 @@ llmtap is a local proxy for debugging LLM calls. It shows what your app sent, wh
 
 ## Find a cache miss
 
-In this example, an agent puts the time at the top of its system prompt. The next two requests look almost identical. One hits the cache and one misses.
+An agent puts the time at the top of its system prompt. One digit changes and the next request misses the cache.
+
+**[Compare the prompts in your browser](https://ashishagrawal101.github.io/llmtap/)** or [open the sample dashboard](https://ashishagrawal101.github.io/llmtap/dashboard/) and select **Find the miss**. Both work without an install or API key.
 
 ![The llmtap dashboard shows a cache hit, then a miss when the time in the system prompt changes from 14:02 to 14:07.](https://raw.githubusercontent.com/AshishAgrawal101/llmtap/main/assets/prompt-cache-demo.gif)
 
