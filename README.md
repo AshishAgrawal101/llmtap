@@ -12,6 +12,8 @@ An agent puts the time at the top of its system prompt. One digit changes and th
 
 **[Compare the prompts in your browser](https://ashishagrawal101.github.io/llmtap/)** or [open the sample dashboard](https://ashishagrawal101.github.io/llmtap/dashboard/) and select **Find the miss**. Both work without an install or API key.
 
+Already use Claude Code? [Make a receipt from your local sessions](https://ashishagrawal101.github.io/llmtap/receipt/) to see how often the cache rebuilt. The image leaves out prompts, project names and costs.
+
 ![The llmtap dashboard shows a cache hit, then a miss when the time in the system prompt changes from 14:02 to 14:07.](https://raw.githubusercontent.com/AshishAgrawal101/llmtap/main/assets/prompt-cache-demo.gif)
 
 Try it with [uv](https://docs.astral.sh/uv/). The demo runs locally with simulated requests and needs no API key.
