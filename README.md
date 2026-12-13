@@ -1,5 +1,7 @@
 # llmtap
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ashishagrawal101-llmtap-947a3845/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ashishagrawal101-llmtap-947a3845)
+
 llmtap is a local proxy for debugging LLM calls. It shows what your app sent, which parts of the prompt changed, and how many tokens the provider read from cache.
 
 [PyPI](https://pypi.org/project/llmtap-proxy/) · [SDK setup](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/integrations.md) · [Coding agents](https://github.com/AshishAgrawal101/llmtap/blob/main/docs/agents.md) · [Changelog](https://github.com/AshishAgrawal101/llmtap/blob/main/CHANGELOG.md)
