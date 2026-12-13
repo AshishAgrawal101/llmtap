@@ -149,6 +149,60 @@ def _canon(obj: Any) -> str:
         return str(obj)
 
 
+def _ordered(obj: Any) -> str:
+    """JSON text of a value in its own key order: two values with equal :func:`_canon` text can still differ here,
+    and the provider renders the order it was sent."""
+    try:
+        return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str)
+    except (TypeError, ValueError, RecursionError):
+        return str(obj)
+
+
+def _unordered(obj: Any, depth: int = 0) -> Any:
+    """``obj`` with dict keys and list items both put in a fixed order: equal only when two values differ at most in
+    order."""
+    if depth > 64:
+        return _canon(obj)
+    if isinstance(obj, dict):
+        return {k: _unordered(v, depth + 1) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return sorted((_unordered(v, depth + 1) for v in obj), key=_canon)
+    return obj
+
+
+def _same_but_order(a: Any, b: Any) -> bool:
+    """True when ``a`` and ``b`` hold the same content and only key or item order differs."""
+    return _ordered(a) != _ordered(b) and _canon(_unordered(a)) == _canon(_unordered(b))
+
+
+def _short(xs: list[Any], n: int = 4) -> str:
+    shown = ", ".join(clean(x if isinstance(x, str) else _canon(x))[:40] for x in xs[:n])
+    return shown + (f", +{len(xs) - n} more" if len(xs) > n else "")
+
+
+def _order_diff(a: Any, b: Any, path: str = "", depth: int = 0) -> tuple[str, str, str] | None:
+    """Where two values that differ only in order first disagree: ``(path, order before, order after)``."""
+    if depth > 64 or _ordered(a) == _ordered(b):
+        return None
+    if isinstance(a, dict) and isinstance(b, dict):
+        if list(a) != list(b):
+            return path, _short(list(a)), _short(list(b))
+        for k in a:
+            d = _order_diff(a[k], b[k], f"{path}.{k}" if path else str(k), depth + 1)
+            if d:
+                return d
+        return None
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for n, (x, y) in enumerate(zip(a, b)):
+            if _canon(_unordered(x)) != _canon(_unordered(y)):     # items moved: report this list's order
+                return path, _short(a), _short(b)
+        for n, (x, y) in enumerate(zip(a, b)):
+            d = _order_diff(x, y, f"{path}[{n}]", depth + 1)
+            if d:
+                return d
+    return None
+
+
 def _strip_cc(obj: Any, depth: int = 0) -> Any:
     """Drop cache breakpoints (``cache_control`` keys, Converse ``cachePoint`` blocks): moving one does not change
     the prompt."""
@@ -174,6 +228,7 @@ class _Tool:
     text: str               # canonical JSON of the definition (cache breakpoints stripped)
     obj: Any
     raw: float              # estimated tokens (unscaled)
+    otext: str = ""         # the same definition in the order it was sent (key order changes the prompt too)
 
 
 @dataclass
@@ -306,7 +361,8 @@ def _tools_of(req: dict, shape: str) -> list[_Tool]:
         if server is not None:
             kind = "mcp"
         text = _canon(obj)
-        out.append(_Tool(name=name, server=server, kind=kind, text=text, obj=obj, raw=_text_tokens(text) + 2.0))
+        out.append(_Tool(name=name, server=server, kind=kind, text=text, obj=obj, raw=_text_tokens(text) + 2.0,
+                         otext=_ordered(obj)))
 
     for t in raw_items:
         if not isinstance(t, dict):
@@ -880,13 +936,35 @@ def _describe_path(path: str) -> str:
     return f"'{path}'" if path else "definition"
 
 
-def _diff_tools(pt: list[_Tool], ct: list[_Tool]) -> dict[str, Any] | None:
-    if [t.text for t in pt] == [t.text for t in ct]:
+_SCHEMA_ORDER_HINT = " (same schema, different order: the prompt still changes, so serialize tool schemas with " \
+                     "sorted keys and a fixed order, or pin the server's output)"
+
+
+def _schema_order_change(i: int, a: _Tool, b: _Tool) -> dict[str, Any] | None:
+    """A tool whose definition only changed order inside it (keys or list items), e.g. after an MCP reconnect."""
+    if a.otext == b.otext or not _same_but_order(a.obj, b.obj):
         return None
+    d = _order_diff(a.obj, b.obj)
+    where = f" in {_describe_path(d[0]) if d[0] else 'its top-level keys'}: {d[1]} -> {d[2]}" if d else ""
+    return {"cause": "tool_order_changed", "section": "tools", "index": i, "label": a.name,
+            "detail": f"tool '{clean(a.name)}' schema order changed{where}" + _SCHEMA_ORDER_HINT}
+
+
+def _diff_tools(pt: list[_Tool], ct: list[_Tool]) -> dict[str, Any] | None:
     pn, cn = [t.name for t in pt], [t.name for t in ct]
+    if [t.text for t in pt] == [t.text for t in ct]:
+        # Same content after sorting keys; key order is still part of what the provider renders.
+        for i, (a, b) in enumerate(zip(pt, ct)):
+            r = _schema_order_change(i, a, b)
+            if r:
+                return r
+        return None
     if pn == cn:
         for i, (a, b) in enumerate(zip(pt, ct)):
             if a.text != b.text:
+                r = _schema_order_change(i, a, b)
+                if r:
+                    return r
                 d = _first_diff(a.obj, b.obj)
                 what = _describe_path(d[0]) if d else "definition"
                 detail = f"tool definitions changed: tool '{clean(a.name)}' {what} edited"

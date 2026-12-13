@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **`xray` now catches tool schemas that only changed order.** When an MCP server reconnects and sends the same
+  schema with its properties, nested keys or `required` list in another order, the prompt still changes, but xray
+  used to report no change because it compared schemas with sorted keys. It now names the tool, where the order
+  changed and the order before and after, as a `tool_order_changed` cache miss. Whitespace-only differences in the
+  request body still don't count, and real edits are still reported as edits.
+
 ## [1.1.1] - 2026-12-12
 
 ### Documentation

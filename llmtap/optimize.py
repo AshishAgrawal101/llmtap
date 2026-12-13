@@ -113,7 +113,7 @@ def uncached_prefixes(exchanges: list[Exchange], overrides: dict | None = None,
 _MISS_FIX = {
     "system_changed": "keep timestamps, IDs and per-user text out of the system prompt (put them in the last "
                       "user message)",
-    "tool_order_changed": "send tools in a fixed order (sort them by name)",
+    "tool_order_changed": "send tools in a fixed order (sort them by name, and sort keys inside each schema)",
     "tools_changed": "don't edit tool definitions mid-session",
 }
 

@@ -439,6 +439,73 @@ def test_tool_order_changed():
     assert "tool order changed: 'Read' moved from position 0 to 2" in r["detail"]
 
 
+def _go_tool(props: dict, required: list, desc_first: bool = False) -> dict:
+    schema = {"type": "object", "properties": props, "required": required}
+    if desc_first:
+        return {"description": "search", "name": "mcp__go__search", "input_schema": schema}
+    return {"name": "mcp__go__search", "description": "search", "input_schema": schema}
+
+
+_Q = {"type": "string", "description": "what to find"}
+_L = {"type": "integer"}
+
+
+def _schema_miss(before: dict, after: dict) -> dict:
+    r = xray.explain_cache(*pair(anth_req(tools=TOOLS + [before]), grow(anth_req(tools=TOOLS + [after]))))
+    assert r is not None
+    return r
+
+
+def test_schema_properties_reordered_after_reconnect():
+    """An MCP server re-sends the same schema with its properties in another order: still a prompt change."""
+    r = _schema_miss(_go_tool({"query": _Q, "limit": _L}, ["query"]), _go_tool({"limit": _L, "query": _Q}, ["query"]))
+    assert r["cause"] == "tool_order_changed"
+    assert "tool 'mcp__go__search' schema order changed in input schema (input_schema.properties): " \
+           "query, limit -> limit, query" in r["detail"]
+    assert "sorted keys" in r["detail"]
+
+
+def test_schema_required_array_reordered():
+    r = _schema_miss(_go_tool({"query": _Q, "limit": _L}, ["query", "limit"]),
+                     _go_tool({"query": _Q, "limit": _L}, ["limit", "query"]))
+    assert r["cause"] == "tool_order_changed"
+    assert "(input_schema.required): query, limit -> limit, query" in r["detail"]
+
+
+def test_schema_nested_keys_reordered():
+    q2 = {"description": "what to find", "type": "string"}
+    r = _schema_miss(_go_tool({"query": _Q}, ["query"]), _go_tool({"query": q2}, ["query"]))
+    assert r["cause"] == "tool_order_changed"
+    assert "(input_schema.properties.query): type, description -> description, type" in r["detail"]
+
+
+def test_schema_top_level_keys_reordered():
+    r = _schema_miss(_go_tool({"query": _Q}, ["query"]), _go_tool({"query": _Q}, ["query"], desc_first=True))
+    assert r["cause"] == "tool_order_changed"
+    assert "in its top-level keys: name, description, input_schema -> description, name, input_schema" in r["detail"]
+
+
+def test_schema_order_and_content_change_reports_the_edit():
+    r = _schema_miss(_go_tool({"query": _Q, "limit": _L}, ["query"]),
+                     _go_tool({"limit": _L, "query": dict(_Q, type="number")}, ["query"]))
+    assert r["cause"] == "tools_changed"
+    assert "input_schema.properties.query.type" in r["detail"]
+
+
+def test_same_schema_same_order_is_not_a_change():
+    tools = TOOLS + [_go_tool({"query": _Q, "limit": _L}, ["query"])]
+    changes, why = xray._prefix_changes(*pair(anth_req(tools=tools), grow(anth_req(tools=copy.deepcopy(tools)))))
+    assert why is None and not [c for c in changes if c["section"] == "tools"]
+
+
+def test_whitespace_only_body_change_is_not_a_change():
+    req = anth_req(tools=TOOLS + [_go_tool({"query": _Q}, ["query"])])
+    a, b = pair(req, grow(req))
+    b.request_body = json.dumps(json.loads(b.request_body), indent=2)
+    changes, _ = xray._prefix_changes(a, b)
+    assert not [c for c in changes if c["section"] == "tools"]
+
+
 def test_mcp_server_connected():
     tools = copy.deepcopy(TOOLS) + [tool("mcp__linear__create_ticket", 10), tool("mcp__linear__search", 10)]
     r = xray.explain_cache(*pair(anth_req(), grow(anth_req(tools=tools))))
